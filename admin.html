@@ -6,7 +6,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
-<script src="firebase-api.js?v=73"></script>
+<script src="firebase-api.js?v=74"></script>
 <script src="mathterm-game.js?v=2"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
@@ -4107,9 +4107,21 @@ function renderHwManageList(){
     return;
   }
   updateOverdueTabCount();
+  // 사진을 올린 학생은 선생님이 확인만 하면 끝나는 건이라, 반/차시 묶음에 섞이지 않게 맨 위에 따로 모아서 보여줌
+  // (2026-11-30 요청: "건 불문하고 확인해야할건 제일 위에 보여줘 항상" — 재시험 관리와 동일한 구조)
+  var hwSubmitted=srcList.filter(function(h){ return (h.submissionUrls||[]).length>0 && !h.autoCompleted; });
+  var hwRest=srcList.filter(function(h){ return hwSubmitted.indexOf(h)<0; });
+  var hwSubmittedHtml = hwSubmitted.length
+    ? '<div style="margin-bottom:18px;">'
+      + '<div style="font-size:13.5px;font-weight:800;color:#1d4ed8;background:#eff6ff;border:1px solid #bfdbfe;padding:8px 12px;border-radius:10px;margin-bottom:8px;">📷 사진 제출됨 — 확인해주세요 <span style="background:#1d4ed8;color:#fff;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-left:4px;">'+hwSubmitted.length+'</span></div>'
+      + hwSubmitted.map(function(h){
+          return '<div style="font-size:11.5px;color:#64748b;margin:4px 0 2px 2px;">🏫 '+escHtml(h.className||'반 미배정')+' · '+escHtml(h.sessLabel||(h.sessionNum?h.sessionNum+'차시':''))+'</div>'+renderHwCard(h);
+        }).join('')
+      + '</div>'
+    : '';
   // 반별로 묶기 (classId 기준 — 이름이 같은 반이 있어도 안 섞이게)
   var groups={}, order=[];
-  srcList.forEach(function(h){
+  hwRest.forEach(function(h){
     var key=h.classId||('__name__'+(h.className||'반 미배정'));
     if(!groups[key]){ groups[key]={cls:h.className||'반 미배정', classId:h.classId||'', items:[]}; order.push(key); }
     groups[key].items.push(h);
@@ -4128,7 +4140,7 @@ function renderHwManageList(){
     if(ga.items.length!==gb.items.length) return gb.items.length-ga.items.length;
     return ga.cls.localeCompare(gb.cls,'ko');
   });
-  el.innerHTML=order.map(function(key){
+  el.innerHTML=hwSubmittedHtml+order.map(function(key){
     var g=groups[key], cls=g.cls, items=g.items;
     var pendingCount=items.filter(function(h){return (h.submissionUrls||[]).length>0;}).length;
     var openDefault=(hwClassDropState.hasOwnProperty(cls))?hwClassDropState[cls]:(pendingCount>0);  // 확인할 사진이 있는 반은 자동으로 펼쳐서 안 놓치게 (단, 사용자가 이미 열고/닫은 적 있으면 그 상태 유지)
@@ -5229,8 +5241,13 @@ async function loadProblemTypes(){
     return '<div style="background:#fff;border-radius:12px;padding:12px 16px;box-shadow:0 1px 4px rgba(0,0,0,.05);margin-bottom:10px;">'
       +'<div style="font-size:13px;font-weight:800;color:#475569;margin-bottom:6px;">📚 '+escHtml(g)+' <span style="font-weight:600;color:#94a3b8;">'+groups[g].length+'</span></div>'
       +groups[g].map(function(t){
+        // 출처 배지 — AI가 지은 이름은 나중에 매쓰플랫 이름으로 합칠 수 있게 눈에 띄게 표시 (2026-11-28)
+        var badge = t.source==='ai'
+          ? '<span style="background:#fef3c7;color:#92400e;font-size:11px;font-weight:800;padding:2px 7px;border-radius:999px;white-space:nowrap;">🤖 AI가 지음</span>'
+          : (t.source==='mathflat' ? '<span style="background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:800;padding:2px 7px;border-radius:999px;white-space:nowrap;">매쓰플랫</span>' : '');
         return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;flex-wrap:wrap;">'
-          +'<span style="flex:1;min-width:160px;font-size:14px;font-weight:700;color:#1e293b;">'+escHtml(t.name)+'</span>'
+          +'<span style="flex:1;min-width:160px;font-size:14px;font-weight:700;color:#1e293b;">'+escHtml(t.name)+' '+badge+'</span>'
+          +(t.source==='ai'?'<button type="button" onclick="ptMergeAsk(\''+t.id+'\')" style="background:#fff;border:1.5px solid #93c5fd;color:#1d4ed8;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px;">🔀 다른 유형에 합치기</button>':'')
           +'<button type="button" onclick="editProblemType(\''+t.id+'\')" style="background:#fff;border:1.5px solid #cbd5e1;color:#475569;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px;">✏️ 수정</button>'
           +'<button type="button" onclick="deleteProblemType(\''+t.id+'\')" style="background:#fff;border:1.5px solid #fecaca;color:#dc2626;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px;">삭제</button>'
           +'</div>';
@@ -5239,6 +5256,27 @@ async function loadProblemTypes(){
   }).join('');
 }
 function ptMsg(text,isErr){ var m=document.getElementById('pt-msg'); m.style.color=isErr?'#dc2626':'#16a34a'; m.textContent=text; }
+// AI가 지어둔 유형을 매쓰플랫(또는 선생님이 만든) 정식 유형으로 합치기 (2026-11-28)
+// 이름만 바꾸는 게 아니라 그 유형이 박혀 있는 시험 기록까지 같이 바꿔서 "자주 틀리는 유형" 집계가 한 유형으로 이어짐.
+async function ptMergeAsk(id){
+  var from=ptList.find(function(t){return t.id===id;});
+  if(!from) return;
+  var others=ptList.filter(function(t){ return t.id!==id && t.source!=='ai'; });
+  if(!others.length){ ptMsg('합칠 대상(매쓰플랫·직접 등록 유형)이 아직 없어요.',true); return; }
+  var msg='"'+from.name+'" 을(를) 어느 유형으로 합칠까요?\n\n아래 번호를 입력하세요.\n\n'
+    +others.map(function(t,i){ return (i+1)+'. '+t.name; }).join('\n');
+  var pick=prompt(msg,'');
+  if(pick===null) return;
+  var to=others[Number(pick)-1];
+  if(!to){ ptMsg('번호를 잘못 입력했어요.',true); return; }
+  if(!confirm('"'+from.name+'" → "'+to.name+'" 으로 합칠까요?\n\n이 유형으로 기록된 시험 문항도 전부 "'+to.name+'" 으로 바뀝니다.')) return;
+  ptMsg('합치는 중…');
+  try{
+    var r=await fetch(SU+'?action=mergeProblemType&fromName='+encodeURIComponent(from.name)+'&toName='+encodeURIComponent(to.name)).then(function(r){return r.json();});
+    if(r&&r.success){ ptMsg('✅ 합쳤어요. 시험 '+(r.exams||0)+'개의 문항 유형도 바뀌었어요.'); loadProblemTypes(); }
+    else ptMsg('❌ '+((r&&r.msg)||'실패했어요.'),true);
+  }catch(e){ ptMsg('❌ 오류: '+e.message,true); }
+}
 async function addProblemType(){
   var name=document.getElementById('pt-name').value.trim(), group=document.getElementById('pt-group').value.trim();
   if(!name){ ptMsg('유형 이름을 입력해주세요.',true); return; }
