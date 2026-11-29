@@ -534,7 +534,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
           <div id="sgb-manual" style="display:none;margin-top:10px;"></div>
         </div>
       </div>
-      <input type="text" id="sig-name-search" placeholder="🔍 학생 이름으로 찾기" oninput="renderSignalBoard()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:16px;margin-bottom:12px;font-family:inherit;"  autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+      <input type="text" id="sig-name-search" placeholder="🔍 학생 이름으로 찾기" oninput="renderSignalBoard()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:16px;margin-bottom:12px;font-family:inherit;" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" readonly>
       <style>@media(min-width:769px){#sig-name-search{font-size:14px!important;}}</style>
       <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#64748b;cursor:pointer;margin-bottom:12px;">
         <input type="checkbox" id="sig-show-dismissed" onchange="renderSignalBoard()"> 해제된 학생도 보기
@@ -858,7 +858,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
             <input type="checkbox" id="mc-showall" onchange="toggleMcShowAll(this.checked)"> 등록된 학생 전체 보기(관리용)
           </label>
         </div>
-        <input type="search" id="mc-name-search"  placeholder="🔍 학생 이름으로 찾기" oninput="renderMcList()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:16px;margin-bottom:12px;font-family:inherit;"  autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+        <input type="search" id="mc-name-search" placeholder="🔍 학생 이름으로 찾기" oninput="renderMcList()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:16px;margin-bottom:12px;font-family:inherit;" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" readonly>
         <style>@media(min-width:769px){#mc-name-search{font-size:14px!important;}}</style>
         <div id="mc-pause-bar" style="display:none;"></div>
         <div id="mc-list"><div style="color:#94a3b8;font-size:13px;">불러오는 중...</div></div>
@@ -885,7 +885,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <label id="hw-mine-wrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:#64748b;cursor:pointer;margin:-6px 0 12px;">
           <input type="checkbox" id="hw-mine" checked onchange="toggleHwMineOnly(this.checked)"> 내 담당 학생만 보기
         </label>
-        <input type="search" id="hw-name-search"  placeholder="🔍 학생 이름으로 찾기" oninput="renderHwManageList()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:14px;margin-bottom:12px;font-family:inherit;"  autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+        <input type="search" id="hw-name-search" placeholder="🔍 학생 이름으로 찾기" oninput="renderHwManageList()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:14px;margin-bottom:12px;font-family:inherit;" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" readonly>
         <style>#hw-name-search{font-size:16px!important;}@media(min-width:769px){#hw-name-search{font-size:14px!important;}}</style>
         <div id="hw-bulk-bar" style="display:none;position:sticky;top:0;z-index:5;background:#eff6ff;border:1.5px solid #93c5fd;border-radius:10px;padding:10px 14px;margin-bottom:14px;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="font-size:13px;font-weight:800;color:#1d4ed8;"><span id="hw-bulk-count">0</span>명 선택됨</span>
@@ -898,7 +898,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
       </div>
       <div id="hwtest-pane-test" style="display:none;">
         <p style="font-size:12px;color:#94a3b8;margin:-4px 0 14px;">시험 점수 입력 화면에서 '미통과'이거나, 조교/교사가 직접 '미응시'로 표시한 학생만 모아서 보여줘요. 재시험을 보고 '해결' 처리하면 이 목록에서 빠져요.</p>
-        <input type="search" id="test-name-search"  placeholder="🔍 학생 이름으로 찾기" oninput="renderTestManageList()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:16px;margin-bottom:12px;font-family:inherit;"  autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+        <input type="search" id="test-name-search" placeholder="🔍 학생 이름으로 찾기" oninput="renderTestManageList()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:16px;margin-bottom:12px;font-family:inherit;" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" readonly>
         <style>@media(min-width:769px){#test-name-search{font-size:14px!important;}}</style>
         <div id="testmanage-list"><div style="color:#94a3b8;font-size:13px;">불러오는 중...</div></div>
       </div>
@@ -909,7 +909,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
           <button type="button" class="hwtest-subtab" id="overdue-kind-hw" onclick="setOverdueKind('hw')" style="padding:7px 12px;font-size:12.5px;">📋 과제 <span id="overdue-cnt-hw"></span></button>
           <button type="button" class="hwtest-subtab" id="overdue-kind-exam" onclick="setOverdueKind('exam')" style="padding:7px 12px;font-size:12.5px;">📝 재시험 <span id="overdue-cnt-exam"></span></button>
         </div>
-        <input type="search" id="overdue-name-search"  placeholder="🔍 학생 이름으로 찾기" oninput="renderOverdueList()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:16px;margin-bottom:12px;font-family:inherit;"  autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+        <input type="search" id="overdue-name-search" placeholder="🔍 학생 이름으로 찾기" oninput="renderOverdueList()" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:16px;margin-bottom:12px;font-family:inherit;" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" readonly>
         <style>@media(min-width:769px){#overdue-name-search{font-size:14px!important;}}</style>
         <div id="overdue-bulk-bar" style="display:none;position:sticky;top:0;z-index:5;background:#fef2f2;border:1.5px solid #fecaca;border-radius:10px;padding:10px 14px;margin-bottom:14px;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="font-size:13px;font-weight:800;color:#b91c1c;"><span id="overdue-bulk-count">0</span>건 선택됨</span>
@@ -7234,12 +7234,28 @@ function clearAutofilledSearch(){
     if(el && el.value && !el.dataset.typed) el.value='';
   });
 }
+/* 🔒 가장 확실한 차단: 칸을 '읽기전용'으로 둬 두고, 선생님이 실제로 누르는 순간에만 풀어줌.
+   크롬은 readonly 칸에는 자동완성을 절대 안 채움(autocomplete="off"는 무시해도 이건 지킴).
+   화면에서 쓰는 느낌은 똑같음 — 눌러서 바로 타이핑됨. 이 readonly 처리를 빼지 말 것. */
+function unlockSearchInput(el){
+  if(!el || !el.hasAttribute('readonly')) return;
+  el.removeAttribute('readonly');
+  try{ el.focus(); }catch(e){}
+}
 document.addEventListener('DOMContentLoaded', function(){
   NAME_SEARCH_IDS.forEach(function(id){
     var el=document.getElementById(id);
-    if(el) el.addEventListener('input', function(){ el.dataset.typed='1'; });
+    if(!el) return;
+    el.addEventListener('input', function(){ el.dataset.typed='1'; });
+    ['focus','mousedown','touchstart','pointerdown'].forEach(function(ev){
+      el.addEventListener(ev, function(){ unlockSearchInput(el); });
+    });
+    // 칸을 벗어나고 비어 있으면 다시 잠가서, 다음 자동완성도 막음
+    el.addEventListener('blur', function(){
+      if(!el.value){ el.dataset.typed=''; el.setAttribute('readonly',''); }
+    });
   });
-  [0,120,400,1000,2000].forEach(function(ms){ setTimeout(clearAutofilledSearch, ms); });
+  [0,120,400,1000,2000,4000].forEach(function(ms){ setTimeout(clearAutofilledSearch, ms); });
 });
 
 </script>
