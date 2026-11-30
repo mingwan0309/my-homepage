@@ -4,9 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>차시 — 김민관 수학</title>
-<script src="firebase-api.js?v=73"></script>
-<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="firebase-api.js?v=75"></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -1104,8 +1102,9 @@ function openMsgFromHeader(){
   sendResults();
 }
 
-function downloadExcel(){
+async function downloadExcel(){
   closeAllDropdowns();
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   var sesStu=getSessionStudents().filter(function(st){return selectedIds.has(st.id);});
   if(!sesStu.length)sesStu=getSessionStudents();
   var rows=[['이름','상태','학부모 전화번호','학생 전화번호','메모']];
@@ -3272,13 +3271,16 @@ function akParseAnswersFromLines(lines){
   return Object.keys(found).map(Number).sort(function(a,b){return a-b;})
     .map(function(q){ return { q:q, answer:[found[q].a], type:found[q].type }; });
 }
+// 유형 이름 비교용 정규화 — 공백·가운데점·괄호·쉼표·슬래시·하이픈을 지우고 비교해서
+// "원의 방정식"과 "원의방정식", "삼각함수 그래프"와 "삼각함수(그래프)"를 같은 유형으로 본다. (2026-11-28)
+function akNormType(s){ return String(s||'').replace(/[\s·・\-/,()[\]{}]/g,'').toLowerCase(); }
 async function akSmartUpload(input){
   var files=Array.prototype.slice.call(input.files||[]);
   input.value='';
   if(!files.length) return;
   var btn=document.getElementById('ak-file-btn'), label=btn.textContent;
   btn.disabled=true;
-  var typeMap=null, ansList=null, usedAi=false, newTypes=0;
+  var typeMap=null, ansList=null, usedAi=false, newTypes=0, aiTypes=false, merged=0, classifyCand=null;
   try{
     for(var i=0;i<files.length;i++){
       var f=files[i];
@@ -3300,6 +3302,8 @@ async function akSmartUpload(input){
         if(typeMap && ansList) continue;
         if(Object.keys(akParseMathflatTokens(lines)).length) continue; // 문제지는 정답이 없으니 AI에 안 보냄
       }
+      // 유형이 글자로 안 적힌 시험지(실전 모의고사 등) — 나중에 AI 유형 분류에 쓸 후보로 기억
+      if(!classifyCand && f.size<=8*1024*1024) classifyCand=f;
       if(ansList) continue;
       if(f.size>8*1024*1024){ akQuickMsg('❌ '+f.name+'은(는) 8MB가 넘어서 건너뛰었어요.', true); continue; }
       btn.textContent='🤖 AI가 정답표를 읽는 중… (10~30초)';
@@ -3309,21 +3313,61 @@ async function akSmartUpload(input){
       if(r&&r.success&&(r.answers||[]).length){ ansList=r.answers; usedAi=true; }
     }
 
+    // 매쓰플랫처럼 유형이 글자로 안 적힌 시험지는 AI가 문항별 유형을 골라줌 (2026-11-28)
+    // — 이미 등록된 유형에 맞는 게 있으면 그 이름을 그대로 쓰고, 없을 때만 새 이름을 지어온다.
+    if(!typeMap && classifyCand){
+      btn.textContent='🤖 AI가 문항별 유형을 고르는 중… (20~60초)';
+      akQuickMsg('유형이 안 적힌 시험지라서 AI가 유형을 고르고 있어요…');
+      try{
+        var cr=await fetch(SU,{method:'POST',headers:{'Content-Type':'text/plain'},
+          body:JSON.stringify({action:'aiClassifyExam', fileData:await akFileToB64(classifyCand), mimeType:classifyCand.type||'image/jpeg', qcount:akRows.length, types:akTypes.map(function(t){return t.name;})})
+        }).then(function(r){return r.json();});
+        if(cr&&cr.success&&(cr.items||[]).length){
+          typeMap={}; aiTypes=true;
+          cr.items.forEach(function(it){
+            var nm=String(it.category||'').trim(), q=Number(it.q)||0;
+            if(nm&&q) typeMap[q]=nm;
+          });
+          if(!Object.keys(typeMap).length) typeMap=null;
+        }
+      }catch(e){}
+    }
+
     var maxQ=0;
     if(typeMap) Object.keys(typeMap).forEach(function(q){ maxQ=Math.max(maxQ,Number(q)); });
     (ansList||[]).forEach(function(a){ maxQ=Math.max(maxQ,Number(a.q)||0); });
     if(maxQ>akRows.length) changeAkQCount(maxQ);
 
     if(typeMap){
+      // 이미 있는 유형과 글자가 조금 달라도(공백·괄호 차이) 같은 유형이면 등록된 이름으로 맞춰 씀
+      var byNorm={}; akTypes.forEach(function(t){ byNorm[akNormType(t.name)]=t.name; });
+      Object.keys(typeMap).forEach(function(q){
+        var hit=byNorm[akNormType(typeMap[q])];
+        if(hit) typeMap[q]=hit;
+      });
       var known={}; akTypes.forEach(function(t){ known[t.name]=1; });
       var fresh=[];
       Object.keys(typeMap).forEach(function(q){ var nm=typeMap[q]; if(!known[nm]){ known[nm]=1; fresh.push(nm); } });
       for(var k=0;k<fresh.length;k++){
         btn.textContent='🏷 새 유형 등록 중… ('+(k+1)+'/'+fresh.length+')';
-        try{ await fetch(SU+'?action=addProblemType&name='+encodeURIComponent(fresh[k])); }catch(e){}
+        try{ await fetch(SU+'?action=addProblemType&name='+encodeURIComponent(fresh[k])+'&source='+(aiTypes?'ai':'mathflat')); }catch(e){}
       }
       newTypes=fresh.length;
-      if(newTypes) await loadAkTypes();
+      // 매쓰플랫에서 읽은 정식 이름이 들어오면, 예전에 AI가 임의로 지어둔 같은 유형을 그 이름으로 통일
+      if(!aiTypes){
+        var aiOld=akTypes.filter(function(t){ return t.source==='ai'; });
+        var want={}; Object.keys(typeMap).forEach(function(q){ want[akNormType(typeMap[q])]=typeMap[q]; });
+        for(var m=0;m<aiOld.length;m++){
+          var to=want[akNormType(aiOld[m].name)];
+          if(!to || to===aiOld[m].name) continue;
+          btn.textContent='🔀 유형 이름 통일 중…';
+          try{
+            var mr=await fetch(SU+'?action=mergeProblemType&fromName='+encodeURIComponent(aiOld[m].name)+'&toName='+encodeURIComponent(to)).then(function(r){return r.json();});
+            if(mr&&mr.success) merged++;
+          }catch(e){}
+        }
+      }
+      if(newTypes||merged) await loadAkTypes();
       Object.keys(typeMap).forEach(function(q){
         var row=akRows.find(function(x){return x.q===Number(q);});
         if(row) row.category=typeMap[q];
@@ -3334,7 +3378,9 @@ async function akSmartUpload(input){
 
     var msg=[];
     if(ansList) msg.push('정답 '+ansList.length+'문항');
-    if(typeMap) msg.push('유형 '+Object.keys(typeMap).length+'문항'+(newTypes?'(새 유형 '+newTypes+'개 등록)':''));
+    if(typeMap) msg.push((aiTypes?'🤖 AI가 고른 유형 ':'유형 ')+Object.keys(typeMap).length+'문항'
+      +(newTypes?'(새 유형 '+newTypes+'개 등록)':'')
+      +(merged?'(예전 AI 유형 '+merged+'개를 매쓰플랫 이름으로 통일)':''));
     if(!msg.length) akQuickMsg('❌ 정답도 유형도 못 찾았어요. 매쓰플랫 시험지/정답표 파일이 맞는지 확인해주세요.', true);
     else akQuickMsg('✅ '+msg.join(' · ')+' 채웠어요. 확인하고 저장을 눌러주세요.');
   }catch(e){ akQuickMsg('❌ 오류: '+e.message, true); }
@@ -3397,6 +3443,7 @@ function akParseMathflatTokens(toks){
   return out;
 }
 async function akPdfTokens(buf){
+  try{ await mkLoadLib('pdfjs'); }catch(e){}
   if(!window.pdfjsLib) throw new Error('PDF 읽기 도구가 로드되지 않았어요. 새로고침(Ctrl+Shift+R) 후 다시 해주세요.');
   var pdf=await pdfjsLib.getDocument({data:buf}).promise, lines=[];
   for(var p=1;p<=pdf.numPages;p++){
@@ -3614,7 +3661,7 @@ var OMR_CAL_V2 = {
   codeCol0:0.274368, codeColStep:0.022383, codeRow:0.116842, codeLabels:['A','B','C'],
   idBar:{ u:0.5, v:0.035526, halfW:0.048736 }
 };
-if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// pdf.js 작업 파일 주소는 firebase-api.js mkLoadLib('pdfjs')가 받은 직후 지정함 (2026-11-30)
 
 function openOmrUploadModal(){
   document.getElementById('omr-results').innerHTML='';
@@ -3646,6 +3693,7 @@ async function fileToCanvases(file){
   // 폰/일부 브라우저는 file.type이 비어 오기도 해서 확장자로도 PDF 판단
   var isPdf = file.type==='application/pdf' || /\.pdf$/i.test(file.name||'');
   if(isPdf){
+    try{ await mkLoadLib('pdfjs'); }catch(e){}
     if(!window.pdfjsLib) throw new Error('PDF 읽기 도구(pdf.js)가 로드되지 않았어요. 인터넷 연결을 확인하고 새로고침(Ctrl+Shift+R) 후 다시 시도해주세요.');
     var buf=await file.arrayBuffer();
     var pdf=await pdfjsLib.getDocument({data:buf}).promise;

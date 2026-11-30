@@ -9,9 +9,8 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>마이페이지 — 김민관 수학</title>
-<script src="firebase-api.js?v=73"></script>
+<script src="firebase-api.js?v=75"></script>
 <script src="home-popup.js?v=4"></script>
-<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="chat-widget.js" defer></script>
 <script src="faq-data.js"></script>
 <style>
@@ -2045,6 +2044,7 @@ async function getLogoBytes(){
 }
 // PDF 바이트 정 가운데에 로고 워터마크 하나만 찍음. 실패/없음/비PDF면 원본 그대로 반환.
 async function applyWatermark(bytes, level, name){
+  if(level && level!=='0' && /\.pdf$/i.test(name||'')){ try{ await mkLoadLib('pdflib'); }catch(e){} }
   if(!level || level==='0' || !window.PDFLib) return bytes;
   if(!/\.pdf$/i.test(name||'')) return bytes;
   try{

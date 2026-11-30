@@ -6,9 +6,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
-<script src="firebase-api.js?v=74"></script>
+<script src="firebase-api.js?v=75"></script>
 <script src="mathterm-game.js?v=2"></script>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif; background:#f1f5f9; color:#1e293b; display:flex; min-height:100vh; }
@@ -2355,7 +2354,8 @@ async function callAddDetailed(sp,pp,pw,name,school,grade,gender,classId){
     var r=await fetch(url);var d=await r.json();return d;
   }catch(e){return {success:false,msg:e.message};}
 }
-function dlTemplate(){
+async function dlTemplate(){
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   var wb=XLSX.utils.book_new();
   var ws=XLSX.utils.aoa_to_sheet([
     ['이름','학생 전화번호','학부모 전화번호','학교','학년','성별','반 이름(선택, 없으면 미배정)','초기 비밀번호'],
@@ -2381,6 +2381,7 @@ async function findOrCreateClassId(name){
 }
 async function uploadXl(input){
   var file=input.files[0]; if(!file)return;
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   var m=document.getElementById('ul-msg'); showMsg(m,'업로드 중...','info');
   var reader=new FileReader();
   reader.onload=async function(e){
@@ -2731,7 +2732,8 @@ async function assignClass(studentId, classId){
     await fetch(SU+'?action=assignStudentClass&studentId='+encodeURIComponent(studentId)+'&classId='+encodeURIComponent(classId));
   }catch(e){alert('반 배정 중 오류가 발생했습니다.');}
 }
-function dlSelectedXl(){
+async function dlSelectedXl(){
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   var ids=Object.keys(stuSelected);
   var list=ids.length?allStudents.filter(function(s){return stuSelected[s.id];}):allStudents;
   if(!list.length){alert('선택된 학생이 없습니다.');return;}
@@ -6523,7 +6525,8 @@ async function deleteExpLog(id){
   await loadAstLogs();
 }
 
-function exportAstExcel(){
+async function exportAstExcel(){
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   if(!astList.length){alert('조교 데이터가 없습니다.');return;}
   var rows=[['이름','날짜','출근','퇴근','근무시간(분)','근무유형','급여(원)']];
   astWorkLogs.forEach(function(l){

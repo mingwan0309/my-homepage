@@ -19,6 +19,32 @@ var firebaseConfig = {
   appId: "1:238083527582:web:bdcc88f52ccaae85563c8f"
 };
 
+/* ---------- 큰 도구 파일은 쓸 때만 받기 (2026-11-30) ----------
+   엑셀(xlsx 약 950KB)·PDF 워터마크(pdf-lib 약 525KB)·PDF 읽기(pdf.js 약 320KB)를
+   예전엔 페이지 맨 위에서 먼저 받느라 와이파이가 약하면 화면이 한참 안 떴음.
+   이제 버튼을 눌렀을 때 await mkLoadLib('xlsx'|'pdflib'|'pdfjs')로 그때 한 번만 받음. */
+var MK_LIBS = {
+  xlsx:   { url: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', ready: function(){ return !!window.XLSX; } },
+  pdflib: { url: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', ready: function(){ return !!window.PDFLib; } },
+  pdfjs:  { url: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', ready: function(){ return !!window.pdfjsLib; },
+            after: function(){ window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; } }
+};
+var _mkLibPromises = {};
+window.mkLoadLib = function(name){
+  var lib = MK_LIBS[name];
+  if (!lib) return Promise.reject(new Error('알 수 없는 도구: ' + name));
+  if (lib.ready()) { if (lib.after && !lib._done) { lib.after(); lib._done = true; } return Promise.resolve(); }
+  if (_mkLibPromises[name]) return _mkLibPromises[name];
+  _mkLibPromises[name] = new Promise(function(res, rej){
+    var s = document.createElement('script');
+    s.src = lib.url;
+    s.onload = function(){ if (lib.after) { lib.after(); lib._done = true; } res(); };
+    s.onerror = function(){ delete _mkLibPromises[name]; rej(new Error('도구 파일을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러주세요.')); };
+    (document.head || document.documentElement).appendChild(s);
+  });
+  return _mkLibPromises[name];
+};
+
 /* ---------- Firebase SDK 동적 로드 ---------- */
 var _dbReady = new Promise(function(resolve, reject){
   function loadScript(src){
@@ -28,9 +54,20 @@ var _dbReady = new Promise(function(resolve, reject){
       (document.head || document.documentElement).appendChild(s);
     });
   }
-  loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js')
-    .then(function(){ return loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js'); })
-    .then(function(){ return loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js'); })
+  // 3개를 동시에 내려받되 실행 순서(app → firestore → auth)는 지킴 (2026-11-30, 와이파이에서 느린 문제)
+  // 동적으로 넣은 script는 기본이 async라 순서가 뒤섞이므로 async=false를 꼭 둬야 함 — 빼지 말 것.
+  function loadOrdered(src){
+    return new Promise(function(res, rej){
+      var s = document.createElement('script');
+      s.src = src; s.async = false; s.onload = res; s.onerror = rej;
+      (document.head || document.documentElement).appendChild(s);
+    });
+  }
+  Promise.all([
+    loadOrdered('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js'),
+    loadOrdered('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js'),
+    loadOrdered('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js')
+  ])
     .then(function(){
       firebase.initializeApp(firebaseConfig);
       // 브라우저에 저장된 로그인 정보(구글 인증 세션)가 완전히 확인될 때까지 대기.
@@ -2016,15 +2053,55 @@ api.deleteTypingSentence = function(db, p){
 api.getProblemTypes = function(db){
   return db.collection('problem_types').get().then(function(snap){
     var items = docsToArr(snap).sort(function(a,b){ return (a.order||0)-(b.order||0) || (a.createdAt||'')<(b.createdAt||'') ? -1 : 1; });
-    return { types: items.map(function(r){ return { id:r.id, name:r.name||'', group:r.group||'' }; }) };
+    // source: 'ai'(AI가 지어낸 이름) / 'mathflat'(매쓰플랫 PDF에서 그대로 읽음) / ''(선생님이 직접 입력)
+    return { types: items.map(function(r){ return { id:r.id, name:r.name||'', group:r.group||'', source:r.source||'' }; }) };
   });
 };
 api.addProblemType = function(db, p){
   var name = String(p.name||'').trim();
   if (!name) return Promise.resolve({ success:false, msg:'유형 이름을 입력해주세요.' });
   var id = genId('pt');
-  return db.collection('problem_types').doc(id).set({ id:id, name:name, group:String(p.group||'').trim(), createdAt:nowStr() })
+  return db.collection('problem_types').doc(id).set({ id:id, name:name, group:String(p.group||'').trim(), source:String(p.source||'').trim(), createdAt:nowStr() })
     .then(function(){ return { success:true, id:id }; }, function(e){ return { success:false, msg:(e&&e.message)||String(e) }; });
+};
+// 유형 이름 통일 (2026-11-28) — AI가 임의로 지은 이름을 매쓰플랫에서 읽어온 정식 이름으로 바꿈.
+// 이름이 시험 문서에 글자 그대로 박혀 있으므로(exams.questionCategories / exam_keys.answerKey[].category)
+// 그 둘을 같이 바꿔야 "자주 틀리는 유형" 집계가 끊기지 않고 한 유형으로 이어진다.
+api.mergeProblemType = function(db, p){
+  var from = String(p.fromName||'').trim(), to = String(p.toName||'').trim();
+  if (!from || !to) return Promise.resolve({ success:false, msg:'바꿀 이름과 기준 이름이 모두 필요해요.' });
+  if (from === to) return Promise.resolve({ success:true, exams:0, note:'같은 이름' });
+  return db.collection('exams').where('questionCategories','array-contains',from).get().then(function(snap){
+    var docs = snap.docs || [];
+    return Promise.all(docs.map(function(d){
+      var cats = (d.data().questionCategories||[]).map(function(c){ return String(c)===from ? to : c; });
+      return d.ref.update({ questionCategories: cats })
+        .then(function(){
+          return db.collection('exam_keys').doc(d.id).get().then(function(kd){
+            if (!kd.exists) return null;
+            var key = kd.data().answerKey || [];
+            if (!key.some(function(r){ return String(r.category||'')===from; })) return null;
+            return kd.ref.update({ answerKey: key.map(function(r){
+              if (String(r.category||'')===from) r.category = to;
+              return r;
+            }) });
+          }).catch(function(){ return null; });
+        });
+    })).then(function(){ return docs.length; });
+  }).then(function(examCount){
+    // problem_types 정리: 기준 이름이 이미 있으면 옛 이름을 지우고, 없으면 옛 문서의 이름만 바꿔서 남김
+    return db.collection('problem_types').get().then(function(snap){
+      var all = docsToArr(snap);
+      var fromDocs = all.filter(function(t){ return String(t.name||'').trim()===from; });
+      var toExists = all.some(function(t){ return String(t.name||'').trim()===to; });
+      var jobs = fromDocs.map(function(t, i){
+        var ref = db.collection('problem_types').doc(t._docId||t.id);
+        if (!toExists && i===0) return ref.update({ name:to, source:'mathflat', mergedFrom:from, mergedAt:nowStr() });
+        return ref.delete();
+      });
+      return Promise.all(jobs).then(function(){ return { success:true, exams:examCount }; });
+    });
+  }).then(function(r){ return r; }, function(e){ return { success:false, msg:(e&&e.message)||String(e) }; });
 };
 api.updateProblemType = function(db, p){
   var name = String(p.name||'').trim();

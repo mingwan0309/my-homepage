@@ -6,10 +6,8 @@
 <style>html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;}</style>
 <script>['gesturestart','gesturechange','gestureend'].forEach(function(ev){document.addEventListener(ev,function(e){e.preventDefault();},{passive:false});});</script>
 <title>반 정보 — 김민관 수학</title>
-<script src="firebase-api.js?v=73"></script>
+<script src="firebase-api.js?v=75"></script>
 <script src="chat-widget.js" defer></script>
-<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -1858,6 +1856,7 @@ function triggerDownload(blob, filename){
 }
 // PDF 바이트 정 가운데에 로고 워터마크 하나만 찍음. 실패/없음/비PDF면 원본 그대로 반환.
 async function applyWatermark(bytes, level, name){
+  if(level && level!=='0' && /\.pdf$/i.test(name||'')){ try{ await mkLoadLib('pdflib'); }catch(e){} }
   if(!level || level==='0' || !window.PDFLib) return bytes;
   if(!/\.pdf$/i.test(name||'')) return bytes;
   try{
@@ -2501,7 +2500,8 @@ async function saveStudent(){
 }
 
 // ── 엑셀 일괄 등록 ──
-function downloadExcelTemplate(){
+async function downloadExcelTemplate(){
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   var ws=XLSX.utils.aoa_to_sheet([
     ['이름','학부모전화번호','학생전화번호','학교','학년','성별','초기비밀번호'],
     ['홍길동','01012345678','01098765432','○○중학교','중3','남','1234']
@@ -2521,9 +2521,10 @@ function openExcelImport(){
 function closeExcelImport(){document.getElementById('excel-modal').classList.remove('show');}
 
 var excelRows=[];
-function onExcelFile(e){
+async function onExcelFile(e){
   var file=e.target.files[0];
   if(!file){return;}
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   var msgEl=document.getElementById('excel-import-msg');
   msgEl.textContent='파일 읽는 중...';msgEl.style.color='#3b6cf7';
   var reader=new FileReader();

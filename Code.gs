@@ -2400,8 +2400,10 @@ function aiReadAnswerKey(data) {
 // 학생별 "자주 틀리는 유형" 집계용이라 정답을 만들거나 풀지 않음 — 유형만 붙임.
 var AI_CLASSIFY_SYSTEM = [
   '너는 수학 시험지를 보고 각 문항이 어떤 유형인지 분류하는 도우미다.',
-  '문제를 풀지 마라. 각 문항이 주어진 유형 목록 중 어디에 가장 가까운지만 고른다.',
-  '반드시 주어진 유형 목록에 있는 이름을 글자 그대로 써라(줄이거나 바꾸지 말 것). 어느 것도 맞지 않으면 그 문항은 빼라.',
+  '문제를 풀지 마라. 각 문항이 어떤 유형인지만 고른다.',
+  '유형 목록이 주어지면 그 중에 맞는 게 있는지 먼저 보고, 있으면 그 이름을 글자 그대로 써라(줄이거나 바꾸지 말 것).',
+  '목록에 맞는 게 하나도 없을 때만 새 유형 이름을 네가 지어라. 새 이름은 한국어로 짧게(공백 포함 20자 이내), 교과서에서 쓰는 단원·유형 용어로 쓴다(예: "원의 방정식", "삼각함수 그래프"). 문제 번호·지문 내용을 그대로 옮기지 마라.',
+  '같은 시험 안에서 같은 유형이면 반드시 똑같은 이름을 써라(표기를 섞지 말 것).',
   '출력은 반드시 JSON 배열 하나만: [{"q":1,"category":"이차함수 최대최소"},{"q":2,"category":"원의 방정식"}]. 다른 설명·마크다운·코드펜스 금지.',
   '문항 번호는 시험지에 인쇄된 번호(1부터 시작하는 정수)를 그대로 쓴다.'
 ].join('\n');
@@ -2414,9 +2416,13 @@ function aiClassifyExam(data) {
   var b64  = String(data.fileData || '');
   if (!b64) return { success: false, msg: '파일이 비어 있어요.' };
   var types = Array.isArray(data.types) ? data.types.map(function(t){ return String(t||'').trim(); }).filter(function(t){ return t; }) : [];
-  if (!types.length) return { success: false, msg: '유형 목록이 비어 있어요. 관리 페이지에서 유형을 먼저 등록해주세요.' };
   var hint = data.qcount ? ('이 시험은 ' + Number(data.qcount) + '문항이다. ') : '';
-  var text = hint + '유형 목록(이 중에서만 고를 것):\n- ' + types.join('\n- ') + '\n\n이 시험지의 문항별 유형을 JSON 배열로만 출력해라.';
+  // 등록된 유형이 하나도 없어도 동작해야 함 — 실전 모의고사처럼 유형이 시험지에 안 적힌 경우
+  // AI가 새 이름을 지어오고, 화면에서 그걸 새 유형으로 등록한다(2026-11-28).
+  var text = hint + (types.length
+      ? ('이미 쓰고 있는 유형 목록(여기 맞는 게 있으면 반드시 이 이름 그대로 쓸 것):\n- ' + types.join('\n- ') + '\n\n')
+      : '아직 등록된 유형이 없다. 모두 새 이름을 지어라.\n\n')
+    + '이 시험지의 문항별 유형을 JSON 배열로만 출력해라.';
 
   var models = aiGeminiModelCandidates(apiKey);
   var parts = [{ inline_data: { mime_type: mime, data: b64 } }, { text: text }];

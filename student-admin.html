@@ -4,8 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>학생 관리 | 김민관 수학</title>
-<script src="firebase-api.js"></script>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="firebase-api.js?v=75"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif; }
@@ -127,7 +126,8 @@ async function callAddStudent(studentPhone, parentPhone, spw) {
   } catch(e) { return false; }
 }
 
-function downloadTemplate() {
+async function downloadTemplate() {
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   var wb = XLSX.utils.book_new();
   var ws = XLSX.utils.aoa_to_sheet([
     ['학생 전화번호', '학부모 전화번호', '초기 비밀번호'],
@@ -142,6 +142,7 @@ function downloadTemplate() {
 async function uploadExcel(input) {
   var file = input.files[0];
   if (!file) return;
+  try{ await mkLoadLib('xlsx'); }catch(e){ alert(e.message); return; }
   var msgEl = document.getElementById('upload-msg');
   showMsg(msgEl, '업로드 중...', 'info');
   var reader = new FileReader();
