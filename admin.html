@@ -181,6 +181,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
   #btn-bulk-parent,#stu-search{flex:1 1 100%;}
   /* 정렬 드롭다운도 폰에서는 한 줄 전체 + 터치 크기·글씨 기준 맞춤 (2026-12-19) */
   #stu-sort{width:100%!important;flex:1 1 100%;min-height:44px;font-size:16px;}
+  #btn-fix-school{width:100%;flex:1 1 100%;min-height:44px;}
   /* 영상/부교재 강의 등록 폼의 2~3단 그리드 -> 1단 */
   #page-videos .card>div[style*="grid-template-columns:1fr 1fr"],
   #page-textbookvideos .card>div[style*="grid-template-columns:1fr 1fr 1fr"]{grid-template-columns:1fr!important;}
@@ -693,6 +694,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
           <div class="card-title" style="margin:0;">학생 목록 <span id="stu-count" style="color:#94a3b8;font-weight:400;font-size:13px;"></span></div>
           <div style="display:flex;gap:8px;align-items:center;">
+            <button onclick="sfOpen()" id="btn-fix-school" style="padding:8px 14px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;cursor:pointer;color:#0f766e;font-weight:600;">🏫 학교 이름 정리</button>
             <button onclick="bulkFixParentAccounts()" id="btn-bulk-parent" style="padding:8px 14px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;cursor:pointer;color:#3b6cf7;font-weight:600;">👪 학부모 로그인 계정 일괄 처리</button>
             <select id="stu-sort" onchange="setStuSort(this.value)" style="padding:8px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;cursor:pointer;min-height:38px;">
               <option value="name">가나다순</option>
@@ -738,6 +740,19 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
     </div>
 
     <!-- 학생 정보 수정 모달 -->
+    <!-- 학교 이름 정리 (2026-12-19) — 지금 저장된 학교 값을 세어 보여주고, 목록에 없는 표기를 골라서 한번에 바꿈 -->
+    <div id="sf-modal" class="modal-bg">
+      <div class="modal" style="max-width:620px;">
+        <h3>🏫 학교 이름 정리</h3>
+        <p style="font-size:13px;color:#64748b;line-height:1.6;margin:0 0 14px;">지금 등록된 학교 이름을 모아봤어요. 바꿀 것만 오른쪽에서 고르고 <b>적용</b>을 누르면 그 학생들의 학교가 한번에 바뀌어요. <b>"그대로 두기"</b>는 건드리지 않아요.</p>
+        <div id="sf-body" style="max-height:52vh;overflow-y:auto;">불러오는 중...</div>
+        <div id="sf-msg" style="font-size:13px;margin-top:10px;"></div>
+        <div style="display:flex;gap:8px;margin-top:16px;">
+          <button class="btn-cl" style="flex:1;" onclick="document.getElementById('sf-modal').classList.remove('show')">닫기</button>
+          <button class="btn-pr" style="flex:1;" id="sf-apply" onclick="sfApply()">적용</button>
+        </div>
+      </div>
+    </div>
     <div id="edit-stu-modal" class="modal-bg">
       <div class="modal">
         <h3>학생 정보 수정</h3>
@@ -2479,6 +2494,73 @@ function schoolOptions(value){
 function fillSchoolSelect(id, value){
   var el = document.getElementById(id);
   if(el) el.innerHTML = schoolOptions(value);
+}
+// ── 학교 이름 정리 (2026-12-19) — sf* 접두사 ──
+// 지금 저장된 학교 값을 값별로 묶어 보여주고, 바꿀 것만 골라 그 학생들 전부를 한번에 수정.
+// "그대로 두기"가 기본이라 아무것도 안 고르고 적용하면 아무 일도 안 일어남(실수 방지).
+function sfOpen(){
+  var modal=document.getElementById('sf-modal');
+  modal.classList.add('show');
+  document.getElementById('sf-msg').textContent='';
+  var groups={};
+  (allStudents||[]).forEach(function(s){
+    var k=String(s.school||'').trim();
+    if(!groups[k]) groups[k]=[];
+    groups[k].push(s);
+  });
+  var keys=Object.keys(groups).sort(function(a,b){
+    var ka=(a&&SCHOOL_LIST.indexOf(a)>=0)?0:(a?1:2), kb=(b&&SCHOOL_LIST.indexOf(b)>=0)?0:(b?1:2);
+    return ka-kb || groups[b].length-groups[a].length;
+  });
+  document.getElementById('sf-body').innerHTML = keys.map(function(k,i){
+    var inList = k && SCHOOL_LIST.indexOf(k)>=0;
+    var label = k || '(비어있음)';
+    var badge = inList
+      ? '<span style="background:#dcfce7;color:#15803d;font-size:11px;font-weight:800;padding:2px 7px;border-radius:999px;">목록에 있음</span>'
+      : (k ? '<span style="background:#fef3c7;color:#92400e;font-size:11px;font-weight:800;padding:2px 7px;border-radius:999px;">목록에 없음</span>'
+           : '<span style="background:#f1f5f9;color:#64748b;font-size:11px;font-weight:800;padding:2px 7px;border-radius:999px;">학교 없음</span>');
+    var names = groups[k].map(function(s){ return s.name||'(이름없음)'; }).join(', ');
+    return '<div style="border-top:1px solid #f1f5f9;padding:10px 2px;">'
+      +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+        +'<span style="font-size:14px;font-weight:800;color:#1e293b;">'+escHtml(label)+'</span>'+badge
+        +'<span style="font-size:12px;color:#94a3b8;">'+groups[k].length+'명</span>'
+        +'<select data-sf-from="'+escHtml(k)+'" style="margin-left:auto;padding:7px 10px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;min-height:38px;">'
+          +'<option value="">그대로 두기</option>'
+          +SCHOOL_LIST.map(function(x){ return '<option value="'+escHtml(x)+'"'+(x===k?' disabled':'')+'>→ '+escHtml(x)+'</option>'; }).join('')
+        +'</select>'
+      +'</div>'
+      +'<div style="font-size:12px;color:#94a3b8;margin-top:4px;line-height:1.5;">'+escHtml(names)+'</div>'
+      +'</div>';
+  }).join('') || '<div style="color:#94a3b8;font-size:13px;">학생이 없어요.</div>';
+}
+async function sfApply(){
+  var sels=Array.prototype.slice.call(document.querySelectorAll('#sf-body select[data-sf-from]'));
+  var jobs=[];
+  sels.forEach(function(sel){
+    var to=sel.value; if(!to) return;
+    var from=sel.getAttribute('data-sf-from');
+    (allStudents||[]).forEach(function(s){
+      if(String(s.school||'').trim()===from) jobs.push({id:s.id, name:s.name||'(이름없음)', to:to});
+    });
+  });
+  var msg=document.getElementById('sf-msg');
+  if(!jobs.length){ msg.style.color='#dc2626'; msg.textContent='바꿀 항목을 하나도 안 골랐어요.'; return; }
+  if(!confirm('학생 '+jobs.length+'명의 학교를 바꿀까요?\n(이름·전화번호·반 배정은 그대로예요)')) return;
+  var btn=document.getElementById('sf-apply');
+  btn.disabled=true;
+  var ok=0, fail=[];
+  for(var i=0;i<jobs.length;i++){
+    btn.textContent='바꾸는 중… ('+(i+1)+'/'+jobs.length+')';
+    try{
+      var j=await fetch(SU+'?action=updateStudentInfo&id='+encodeURIComponent(jobs[i].id)+'&school='+encodeURIComponent(jobs[i].to)).then(function(r){return r.json();});
+      if(j&&j.success) ok++; else fail.push(jobs[i].name);
+    }catch(e){ fail.push(jobs[i].name); }
+  }
+  btn.disabled=false; btn.textContent='적용';
+  msg.style.color = fail.length?'#dc2626':'#16a34a';
+  msg.textContent = '✅ '+ok+'명 변경 완료' + (fail.length?(' / ❌ 실패 '+fail.length+'명: '+fail.join(', ')):'');
+  await loadStu();
+  sfOpen();
 }
 // 학생 목록 정렬 (2026-12-19 추가) — 고른 값은 이 브라우저에 기억해둠
 var stuSort = (function(){ try{ return localStorage.getItem('mkmath_stu_sort')||'name'; }catch(e){ return 'name'; } })();
