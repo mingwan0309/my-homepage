@@ -655,7 +655,11 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
           <div class="fg"><label>학부모 전화번호</label><input type="tel" id="pp" placeholder="010-0000-0000" style="width:100%;padding:10px 13px;border:1.5px solid #e2e8f0;border-radius:9px;font-size:14px;outline:none;font-family:inherit;"></div>
         </div>
         <div class="fr" style="margin-top:10px;">
-          <div class="fg"><label>고등학교</label><input type="text" id="sschool" placeholder="예: 명덕여고" style="width:100%;padding:10px 13px;border:1.5px solid #e2e8f0;border-radius:9px;font-size:14px;outline:none;font-family:inherit;"></div>
+          <div class="fg"><label>고등학교</label>
+            <select id="sschool" style="width:100%;padding:10px 13px;border:1.5px solid #e2e8f0;border-radius:9px;font-size:14px;outline:none;font-family:inherit;background:#fff;">
+              <option value="">선택</option>
+            </select>
+          </div>
           <div class="fg" style="max-width:110px;"><label>학년</label>
             <select id="sgrade" style="width:100%;padding:10px 13px;border:1.5px solid #e2e8f0;border-radius:9px;font-size:14px;outline:none;font-family:inherit;background:#fff;">
               <option value="">선택</option><option>1</option><option>2</option><option>3</option>
@@ -746,7 +750,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         </div>
         <div class="fg"><label>이름</label><input type="text" id="es-name"></div>
         <div class="fg"><label>학부모 전화번호</label><input type="tel" id="es-pp"></div>
-        <div class="fg"><label>고등학교</label><input type="text" id="es-school"></div>
+        <div class="fg"><label>고등학교</label><select id="es-school"><option value="">선택</option></select></div>
         <div class="fr">
           <div class="fg"><label>학년</label>
             <select id="es-grade"><option value="">선택</option><option>1</option><option>2</option><option>3</option></select>
@@ -2440,6 +2444,7 @@ async function uploadXl(input){
 async function loadStu(){
   var a=document.getElementById('stu-list'); a.innerHTML='<tr><td colspan="10" style="padding:20px;color:#94a3b8;">불러오는 중...</td></tr>';
   var sEl=document.getElementById('stu-search'); if(sEl) sEl.value='';
+  fillSchoolSelect('sschool',''); // 학생 추가 폼의 학교 드롭다운 채우기
   try{
     var [sr, cr] = await Promise.all([
       fetch(SU+'?action=getStudents').then(r=>r.json()),
@@ -2459,6 +2464,21 @@ async function loadStu(){
       filterEl.value=curVal;
     }
   }catch(e){a.innerHTML='<tr><td colspan="10" style="padding:20px;color:#dc2626;">불러오기 실패</td></tr>';}
+}
+// 학교 목록 (2026-12-19 추가) — 학생 추가·정보 수정·상세 패널 세 곳이 같이 씀.
+// 학교를 늘리려면 이 배열에만 추가하면 세 화면에 한꺼번에 반영됨.
+var SCHOOL_LIST = ['명덕여고','명덕고','덕원여고','화곡고','마포고','수명고','광영여고','광영고'];
+// 지금 저장된 값이 목록에 없으면(옛 표기 등) 그 값도 옵션으로 넣어줘서, 수정하다가 조용히 날아가지 않게 함
+function schoolOptions(value){
+  var v = String(value||'').trim();
+  var list = SCHOOL_LIST.slice();
+  if(v && list.indexOf(v)<0) list.push(v);
+  return '<option value=""'+(!v?' selected':'')+'>선택</option>'
+    + list.map(function(s){ return '<option value="'+escHtml(s)+'"'+(v===s?' selected':'')+'>'+escHtml(s)+(SCHOOL_LIST.indexOf(s)<0?' (목록에 없음)':'')+'</option>'; }).join('');
+}
+function fillSchoolSelect(id, value){
+  var el = document.getElementById(id);
+  if(el) el.innerHTML = schoolOptions(value);
 }
 // 학생 목록 정렬 (2026-12-19 추가) — 고른 값은 이 브라우저에 기억해둠
 var stuSort = (function(){ try{ return localStorage.getItem('mkmath_stu_sort')||'name'; }catch(e){ return 'name'; } })();
@@ -2535,9 +2555,14 @@ var sdCurrentStu=null, sdHistory=null, sdCurrentTab='att';
 // 학생 전화번호(로그인 아이디)는 문서 ID라 여기서 못 바꾸고, 등록일도 자동 기록값이라 수정 대상 아님.
 function sdInfoField(label, field, value, type){
   var displayVal = value || (field==='parentPhone'?'-':'미입력');
-  var inputHtml = type==='select'
-    ? '<select id="sd-input-'+field+'"><option value=""'+(!value?' selected':'')+'>선택 안 함</option><option value="남"'+(value==='남'?' selected':'')+'>남</option><option value="여"'+(value==='여'?' selected':'')+'>여</option></select>'
-    : '<input id="sd-input-'+field+'" value="'+escHtml(value||'')+'">';
+  var inputHtml;
+  if(type==='select'){
+    inputHtml = '<select id="sd-input-'+field+'"><option value=""'+(!value?' selected':'')+'>선택 안 함</option><option value="남"'+(value==='남'?' selected':'')+'>남</option><option value="여"'+(value==='여'?' selected':'')+'>여</option></select>';
+  } else if(type==='school'){
+    inputHtml = '<select id="sd-input-'+field+'">'+schoolOptions(value)+'</select>';
+  } else {
+    inputHtml = '<input id="sd-input-'+field+'" value="'+escHtml(value||'')+'">';
+  }
   return '<div class="sd-info-item">'
     +'<div class="sd-info-label">'+label+'</div>'
     +'<div class="sd-info-val" id="sd-val-'+field+'">'+escHtml(displayVal)+'<span class="sd-edit-ic" onclick="sdStartEdit(\''+field+'\')">✏️</span></div>'
@@ -2552,7 +2577,7 @@ function renderSdInfoGrid(s){
     +'<div class="sd-info-item"><div class="sd-info-label">학생 전화번호</div><div class="sd-info-val">'+escHtml(s.studentPhone||s.id||'-')
       +'<span class="sd-edit-ic" title="번호 변경 (기록도 같이 옮겨가요)" onclick="sdChangePhone()">✏️</span></div></div>'
     +sdInfoField('성별','gender',s.gender,'select')
-    +sdInfoField('학교','school',s.school,'text')
+    +sdInfoField('학교','school',s.school,'school')
     +sdInfoField('학년','grade',s.grade,'text')
     +'<div class="sd-info-item"><div class="sd-info-label">등록일</div><div class="sd-info-val">'+escHtml((s.createdAt||'-').substring(0,10))+'</div></div>';
 }
@@ -2810,7 +2835,7 @@ function openEditStudent(){
   document.getElementById('es-sp').value=s.studentPhone||s.id||'';
   document.getElementById('es-name').value=s.name||'';
   document.getElementById('es-pp').value=s.parentPhone||'';
-  document.getElementById('es-school').value=s.school||'';
+  fillSchoolSelect('es-school', s.school); // 목록 채우면서 지금 값까지 골라둠(목록에 없는 옛 표기도 남겨줌)
   document.getElementById('es-grade').value=s.grade||'';
   document.getElementById('es-gender').value=s.gender||'';
   document.getElementById('edit-stu-modal').classList.add('show');
