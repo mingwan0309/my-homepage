@@ -179,6 +179,8 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
   #stu-search,#ast-search{width:100%!important;}
   #btn-bulk-parent{width:100%;}
   #btn-bulk-parent,#stu-search{flex:1 1 100%;}
+  /* 정렬 드롭다운도 폰에서는 한 줄 전체 + 터치 크기·글씨 기준 맞춤 (2026-12-19) */
+  #stu-sort{width:100%!important;flex:1 1 100%;min-height:44px;font-size:16px;}
   /* 영상/부교재 강의 등록 폼의 2~3단 그리드 -> 1단 */
   #page-videos .card>div[style*="grid-template-columns:1fr 1fr"],
   #page-textbookvideos .card>div[style*="grid-template-columns:1fr 1fr 1fr"]{grid-template-columns:1fr!important;}
@@ -688,6 +690,12 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
           <div class="card-title" style="margin:0;">학생 목록 <span id="stu-count" style="color:#94a3b8;font-weight:400;font-size:13px;"></span></div>
           <div style="display:flex;gap:8px;align-items:center;">
             <button onclick="bulkFixParentAccounts()" id="btn-bulk-parent" style="padding:8px 14px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;cursor:pointer;color:#3b6cf7;font-weight:600;">👪 학부모 로그인 계정 일괄 처리</button>
+            <select id="stu-sort" onchange="setStuSort(this.value)" style="padding:8px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;cursor:pointer;min-height:38px;">
+              <option value="name">가나다순</option>
+              <option value="created">등록순 (오래된 순)</option>
+              <option value="createdDesc">등록순 (최근 순)</option>
+              <option value="phone">전화번호순</option>
+            </select>
             <input type="text" id="stu-search" placeholder="🔍 이름/전화번호 검색" autocomplete="off" name="stu-search-nofill" readonly onfocus="this.removeAttribute('readonly')" oninput="renderStu()" style="padding:8px 14px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;outline:none;font-family:inherit;width:220px;">
           </div>
         </div>
@@ -2452,19 +2460,49 @@ async function loadStu(){
     }
   }catch(e){a.innerHTML='<tr><td colspan="10" style="padding:20px;color:#dc2626;">불러오기 실패</td></tr>';}
 }
+// 학생 목록 정렬 (2026-12-19 추가) — 고른 값은 이 브라우저에 기억해둠
+var stuSort = (function(){ try{ return localStorage.getItem('mkmath_stu_sort')||'name'; }catch(e){ return 'name'; } })();
+function setStuSort(v){
+  stuSort = v || 'name';
+  try{ localStorage.setItem('mkmath_stu_sort', stuSort); }catch(e){}
+  renderStu();
+}
+function sortStudentList(list){
+  var arr = list.slice();
+  if(stuSort==='phone'){
+    arr.sort(function(a,b){ return String(a.id||'').localeCompare(String(b.id||'')); });
+  } else if(stuSort==='created' || stuSort==='createdDesc'){
+    // createdAt은 "YYYY.MM.DD HH:MM" 문자열이라 글자순 = 시간순.
+    // 등록일이 없는 옛 학생은 어느 쪽으로 정렬하든 항상 맨 뒤로 보냄.
+    var desc = (stuSort==='createdDesc');
+    arr.sort(function(a,b){
+      var x=String(a.createdAt||''), y=String(b.createdAt||'');
+      if(!x && !y) return String(a.name||'').localeCompare(String(b.name||''),'ko');
+      if(!x) return 1;
+      if(!y) return -1;
+      if(x===y) return String(a.name||'').localeCompare(String(b.name||''),'ko');
+      return desc ? (x<y?1:-1) : (x<y?-1:1);
+    });
+  } else {
+    arr.sort(function(a,b){ return String(a.name||'').localeCompare(String(b.name||''),'ko'); });
+  }
+  return arr;
+}
 function getFilteredStudents(){
   var q=(document.getElementById('stu-search').value||'').trim().toLowerCase();
   var classFilterEl=document.getElementById('stu-class-filter');
   var classFilter=classFilterEl?classFilterEl.value:'';
-  return allStudents.filter(function(s){
+  return sortStudentList(allStudents.filter(function(s){
     if(q && !((s.name||'').toLowerCase().includes(q) || (s.studentPhone||'').includes(q) || (s.parentPhone||'').includes(q))) return false;
     if(classFilter==='__none__') return !s.classId;
     if(classFilter) return String(s.classId||'')===classFilter;
     return true;
-  });
+  }));
 }
 function renderStu(){
   var a=document.getElementById('stu-list');
+  var sortEl=document.getElementById('stu-sort');
+  if(sortEl && sortEl.value!==stuSort) sortEl.value=stuSort; // 기억해둔 정렬로 드롭다운 맞추기
   var list=getFilteredStudents();
   document.getElementById('stu-count').textContent='('+list.length+'명)';
   if(!list.length){a.innerHTML='<tr><td colspan="11" style="padding:20px;color:#94a3b8;">등록된 학생이 없습니다</td></tr>';updateStuBulkBar();return;}
