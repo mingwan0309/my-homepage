@@ -12,6 +12,7 @@ function doPost(e) {
     if (data.action === 'sendAlimtalk') return sendAlimtalk(data);
     if (data.action === 'aiDraftAnswer') return json(aiDraftAnswer(data));
     if (data.action === 'aiNoteImage') return json(aiNoteImage(data));
+    if (data.action === 'aiHwVideo') return json(aiHwVideo(data));
     if (data.action === 'aiReadAnswerKey') return json(aiReadAnswerKey(data));
     if (data.action === 'aiClassifyExam') return json(aiClassifyExam(data));
     if (data.action === 'getFileBase64') {
@@ -2251,6 +2252,7 @@ function aiDraftCallClaude(apiKey, images, text) {
 function aiDraftAnswer(data) {
   var qid = String(data.questionId || '');
   if (!qid) return { success: false, msg: 'questionId 없음' };
+  var startedMs = Date.now();
   var props = PropertiesService.getScriptProperties();
   var geminiKey = props.getProperty('GEMINI_API_KEY');
   var claudeKey = props.getProperty('ANTHROPIC_API_KEY');
@@ -2293,6 +2295,14 @@ function aiDraftAnswer(data) {
     catch (e) { img = { success: false, msg: String(e) }; }
     if (!img.success) { try { firestorePatchFields('qna_ai_drafts', qid, { imageError: String(img.msg || '알 수 없는 오류').slice(0, 800) }); } catch (e) {} }
 
+    // 이어서 선생님 목소리 + 손글씨 풀이 영상도 자동으로 (2026-12-21). 질문이 처음 올라왔을 때만 —
+    // 선생님이 "초안 다시 만들기"(silent)를 누를 때마다 크레딧이 또 나가지 않게 함(영상은 따로 버튼으로 다시 만듦).
+    // Apps Script는 한 번에 6분까지라, 이미 4분이 지났으면 건너뜀.
+    var hw = null;
+    if (!data.silent && props.getProperty('ELEVENLABS_API_KEY') && props.getProperty('ELEVENLABS_VOICE_ID') && Date.now() - startedMs < 240000) {
+      hw = aiHwVideo({ questionId: qid, title: data.title, content: data.content, draftText: r.text });
+    }
+
     // 준비되면 선생님 폰으로 알림톡 — 질문 올라왔을 때 가는 알림과 별개로 "이제 확인하고 답변 달면 된다"는 신호
     if (!data.silent) {
       try {
@@ -2300,6 +2310,7 @@ function aiDraftAnswer(data) {
         var msg2 = img.success
           ? who + '의 AI 풀이 노트 사진이 준비됐어요. 질의응답에서 열어 확인 후 답변에 넣어주세요.'
           : who + '의 AI 풀이 초안(글)은 준비됐는데 노트 사진 만들기는 실패했어요. 질의응답에서 확인해주세요.';
+        if (hw) msg2 += hw.success ? ' 손글씨 풀이 영상도 만들어졌어요.' : ' (풀이 영상은 만들지 못했어요)';
         sendAlimtalkMessages([{ phone: TEACHER_NOTIFY_PHONE, name: String(data.studentName || ''), className: img.success ? 'AI 노트 사진 준비됨' : 'AI 초안 준비됨(사진 실패)', sessionNum: nowKst, message: msg2 }]);
       } catch (e) { Logger.log('[aiDraftAnswer] 알림톡 실패: ' + e); }
     }
@@ -2308,6 +2319,213 @@ function aiDraftAnswer(data) {
     Logger.log('[aiDraftAnswer] 오류: ' + err);
     try { firestorePatchFields('qna_ai_drafts', qid, { questionId: qid, text: '', error: String(err), createdAt: nowKst, model: '' }); } catch (e) {}
     return { success: false, msg: String(err) };
+  }
+}
+
+// ── 선생님 목소리 + 손글씨 풀이 영상 (2026-12-21 추가) ──
+// 영상 파일을 만드는 게 아니라 "목소리(mp3) + 무엇을 언제 쓸지"만 만들어 저장하고, 실제 글씨는
+// 화면(hw-player.js)이 목소리에 맞춰 그 자리에서 씀. (Apps Script는 영상을 못 만들고, 이미지·영상 AI는 수식을 틀림)
+// 흐름: Gemini가 대본 JSON 작성 → 일레븐랩스가 선생님 복제 목소리로 읽음(글자별 시각 포함) → qna_ai_drafts/{질문id}__hw 에 저장.
+// 스크립트 속성: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID (필수) / ELEVENLABS_MODEL, ELEVENLABS_STABILITY, ELEVENLABS_SPEED (선택)
+// ⚠️ 한 번 만들 때마다 대본 글자 수만큼 일레븐랩스 크레딧이 나감(1분 ≈ 400).
+var HW_FONT_FILE = 'minkwan_hand_strokes.json'; // 선생님 손글씨 획 데이터(드라이브에만 있음, 공개 저장소에 올리지 말 것)
+var HW_MAX_CHARS = 900;
+var HW_SCRIPT_SYSTEM = [
+  '당신은 한국 고등학교 수학 선생님입니다. 학생 한 명에게 공책에 써 가며 말로 설명하는 1분 안팎의 풀이 영상 대본을 만듭니다.',
+  '검토된 풀이 초안이 주어지면 그 풀이와 답을 따르되, 초안에 계산 실수가 있으면 바로잡으세요.',
+  '',
+  '출력은 JSON 하나만: {"problem":"...","steps":[{"cap":"...","parts":[{"say":"...","write":"...","same":false,"color":"k","circle":false}]}]}',
+  '',
+  '[구성]',
+  '- steps는 5~8개. 한 step은 한두 문장. 첫 step은 "자, 이 문제 같이 볼게요."처럼 문제를 짚어 주고, 마지막 step은 핵심을 한 문장으로 정리합니다.',
+  '- 말 전체(say를 모두 합친 것)는 공백 포함 300~600자. 짧고 차분한 "~해요" 말투.',
+  '- 질문한 학생이 막힌 부분이 질문에 적혀 있으면 그 부분을 가장 자세히 설명합니다.',
+  '',
+  '[parts — 말과 글씨를 맞추는 단위]',
+  '- 한 step을 여러 part로 나눕니다. write는 바로 그 part의 say를 말하는 동안 써지므로, 말하는 내용과 쓰는 내용이 같아야 합니다.',
+  '- 쓰지 않고 말만 하는 part는 write를 넣지 않습니다.',
+  '- same:false면 새 줄에 쓰고, same:true면 바로 앞 글씨의 오른쪽에 이어 씁니다. 긴 식은 say와 write를 둘셋으로 쪼개 same:true로 이어 쓰세요.',
+  '- 한 줄(same으로 이은 것 포함)은 18글자를 넘기지 않습니다. 전체는 5~8줄.',
+  '- color: "k" 검정(기본), "r" 빨강(중요한 값·최종 답), "b" 파랑(짧은 메모).',
+  '- 최종 답을 쓰는 part 하나에만 circle:true.',
+  '',
+  '[say 규칙 — 소리 내어 읽을 글]',
+  '- 숫자·기호·영문자를 절대 쓰지 말고 전부 한글 발음으로 씁니다. 예: x²-4x+k → "엑스 제곱, 마이너스 사 엑스, 플러스 케이" / f(x) → "에프 엑스" / 1/2 → "이분의 일" / √3 → "루트 삼" / (x-2)² → "엑스 마이너스 이의 제곱" / a₁ → "에이 원" / ≤ → "작거나 같다".',
+  '- 식을 읽을 때는 항마다 쉼표를 넣어 또박또박 읽히게 합니다.',
+  '- 문장은 반드시 마침표로 끝냅니다. 느낌표와 물음표는 꼭 필요할 때만.',
+  '',
+  '[write 규칙 — 손글씨로 쓸 글]',
+  '- 식 위주로 짧게. 한글은 "~일 때", "최솟값"처럼 꼭 필요한 낱말만.',
+  '- LaTeX와 역슬래시를 쓰지 말고 이 표기만 씁니다: 지수 x^{2}, 아래첨자 a_{1}, 분수 frac{분자}{분모}, 루트 sqrt{3}. 나머지는 유니코드 기호(× · ≤ ≥ ≠ ± π → ∴ ∪ ∩ ∈ ∞ Σ ∫ θ α β).',
+  '- 표·그래프·도형은 그리지 못하므로 쓰지 않습니다.',
+  '',
+  '[cap] 화면 아래 자막. 그 step의 말을 수식 표기로 적은 것. 유니코드 지수(², ³)와 a/b를 씁니다. frac{}, ^{} 같은 표기는 쓰지 않습니다.',
+  '[problem] 문제를 한두 문장으로 옮겨 적은 것(자막과 같은 표기).',
+  '',
+  '문제를 확실히 읽을 수 없으면 추측하지 말고 {"error":"읽기 어려운 이유"}만 출력합니다.',
+  '',
+  '[예시] y = x² - 4x + k의 최솟값이 3일 때 k의 값',
+  '{"problem":"이차함수 y = x² - 4x + k의 최솟값이 3일 때, 상수 k의 값을 구하시오.","steps":[',
+  '{"cap":"자, 이 문제 같이 볼게요. 이차함수의 최솟값이 3이라고 했죠.","parts":[{"say":"자, 이 문제 같이 볼게요. 이차함수의 최솟값이 삼이라고 했죠."}]},',
+  '{"cap":"먼저 식을 그대로 써 볼게요. y = x² - 4x + k","parts":[{"say":"먼저 식을 그대로 써 볼게요."},{"say":"와이는, 엑스 제곱,","write":"y = x^{2}"},{"say":"마이너스 사 엑스, 플러스 케이.","write":"- 4x + k","same":true}]},',
+  '{"cap":"-4의 절반은 -2. 그래서 (x - 2)²으로 쓰고, 4를 다시 빼 줘요.","parts":[{"say":"마이너스 사의 절반은, 마이너스 이."},{"say":"그래서 엑스 마이너스 이의 제곱으로 쓰고,","write":"= (x - 2)^{2}"},{"say":"사를 다시 빼 줘요. 케이는 그대로 써 주고요.","write":"- 4 + k","same":true}]},',
+  '{"cap":"제곱은 0보다 작아질 수 없으니까, 최솟값은 k - 4예요.","parts":[{"say":"제곱은 영보다 작아질 수 없으니까,"},{"say":"최솟값은, 케이 마이너스 사예요.","write":"최솟값 k - 4","color":"b"}]},',
+  '{"cap":"이 값이 3이니까, k - 4 = 3","parts":[{"say":"이 값이 삼이니까,"},{"say":"케이 마이너스 사는 삼.","write":"k - 4 = 3"}]},',
+  '{"cap":"따라서 k = 7이에요.","parts":[{"say":"따라서 케이는 칠이에요.","write":"k = 7","color":"r","circle":true}]},',
+  '{"cap":"최솟값 문제는 완전제곱식으로 바꾸는 게 핵심이에요.","parts":[{"say":"최솟값 문제는, 완전제곱식으로 바꾸는 게 핵심이에요."}]}]}'
+].join('\n');
+
+// AI가 준 대본을 검사해서 정리. 문제가 있으면 예외.
+function hwCleanScript(o) {
+  if (o && o.error) throw new Error('AI가 문제를 읽지 못했어요: ' + String(o.error).slice(0, 200));
+  var steps = [];
+  ((o && o.steps) || []).slice(0, 12).forEach(function(s){
+    var parts = [];
+    ((s && s.parts) || []).forEach(function(p){
+      var say = String((p && p.say) || '').replace(/\s+/g, ' ').trim();
+      // LaTeX가 섞여 와도 깨지지 않게: 역슬래시 제거(JSON에서 \f·\t로 먹힌 frac/times도 복구)
+      var w = String((p && p.write) || '').replace(/\f(?=rac)/g, 'f').replace(/\t(?=imes)/g, 't').replace(/\$/g, '')
+        .replace(/\\?times\b/g, '×').replace(/\\(?:cdot)/g, '·').replace(/\\pm\b/g, '±').replace(/\\(?:to|rightarrow)\b/g, '→').replace(/\\therefore\b/g, '∴').replace(/\\cup\b/g, '∪').replace(/\\cap\b/g, '∩').replace(/\\in\b/g, '∈').replace(/\\infty\b/g, '∞').replace(/\\theta\b/g, 'θ').replace(/\\alpha\b/g, 'α').replace(/\\sum\b/g, 'Σ').replace(/\\int\b/g, '∫').replace(/\\leq?\b/g, '≤').replace(/\\geq?\b/g, '≥').replace(/\\neq?\b/g, '≠')
+        .replace(/\\pi\b/g, 'π').replace(/\\d?frac/g, 'frac').replace(/\\sqrt/g, 'sqrt').replace(/\\(?:left|right)/g, '').replace(/\\/g, '')
+        .replace(/\s+/g, ' ').trim();
+      if (!say) { if (w && parts.length && !parts[parts.length - 1].w) parts[parts.length - 1].w = w; return; }
+      var q = { say: say };
+      if (w) { q.w = w; if (p.same === true) q.same = 1; if (p.color === 'r' || p.color === 'b') q.c = p.color; if (p.circle === true) q.circle = 1; }
+      parts.push(q);
+    });
+    if (parts.length) steps.push({ cap: String(s.cap || '').replace(/\s+/g, ' ').trim(), parts: parts });
+  });
+  if (steps.length < 2) throw new Error('대본이 너무 짧게 나왔어요.');
+  if (!steps.some(function(s){ return s.parts.some(function(p){ return p.w; }); })) throw new Error('대본에 쓸 식이 하나도 없어요.');
+  return { problem: String(o.problem || '').trim(), steps: steps };
+}
+// 읽을 글 한 덩어리로 합치면서 part마다 글자 위치(from~to)를 기억
+function hwJoinText(script) {
+  var text = '';
+  script.steps.forEach(function(s, si){
+    if (si) text += '\n\n';
+    s.parts.forEach(function(p, pi){ if (pi) text += ' '; p.from = text.length; text += p.say; p.to = text.length; });
+  });
+  return text;
+}
+// 일레븐랩스가 준 글자별 시각 → part마다 시작/끝(초)
+function hwApplyTimes(script, text, al) {
+  var S = al.character_start_times_seconds, E = al.character_end_times_seconds, n = S.length;
+  if (!n) throw new Error('목소리 시각 정보가 비어 있어요.');
+  var k = (al.characters || []).join('').length === text.length && n === text.length ? 1 : n / text.length;
+  var at = function(i){ return Math.max(0, Math.min(n - 1, Math.floor(i * k))); };
+  script.steps.forEach(function(s){ s.parts.forEach(function(p){
+    p.s = Math.round(S[at(p.from)] * 100) / 100; p.e = Math.round(E[at(p.to - 1)] * 100) / 100;
+    delete p.from; delete p.to; delete p.say;
+  }); });
+  return Math.round(E[n - 1] * 100) / 100;
+}
+// 영상에 실제로 쓰인 글자의 획만 드라이브 글씨 파일에서 꺼냄 (없으면 화면이 비슷한 손글씨 폰트로 대신 씀)
+function hwPickGlyphs(script) {
+  var it = DriveApp.getFilesByName(HW_FONT_FILE);
+  if (!it.hasNext()) return null;
+  var all = JSON.parse(it.next().getBlob().getDataAsString('UTF-8')).g, out = {};
+  script.steps.forEach(function(s){ s.parts.forEach(function(p){
+    String(p.w || '').split('').forEach(function(c){ if (all[c] && c !== ' ') out[c] = all[c]; });
+  }); });
+  return out;
+}
+function hwSaveDoc(docId, fields) {
+  var body = { fields: {} };
+  Object.keys(fields).forEach(function(k){ body.fields[k] = typeof fields[k] === 'number' ? { integerValue: String(fields[k]) } : { stringValue: String(fields[k]) }; });
+  var res = UrlFetchApp.fetch(firestoreBaseUrl() + '/qna_ai_drafts/' + encodeURIComponent(docId), {
+    method: 'PATCH', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'Content-Type': 'application/json' },
+    payload: JSON.stringify(body), muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) throw new Error('저장 실패: ' + res.getContentText().slice(0, 200));
+}
+function hwAskScript(apiKey, images, text) {
+  var models = aiGeminiModelCandidates(apiKey), lastErr = '';
+  var parts = images.map(function(im){ return { inline_data: { mime_type: im.mime, data: im.data } }; });
+  parts.push({ text: text });
+  for (var i = 0; i < models.length && i < 6; i++) {
+    try {
+      var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent', {
+        method: 'POST', headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+        payload: JSON.stringify({ system_instruction: { parts: [{ text: HW_SCRIPT_SYSTEM }] }, contents: [{ role: 'user', parts: parts }],
+          generationConfig: { maxOutputTokens: 16000, temperature: 0.3, responseMimeType: 'application/json' } }),
+        muteHttpExceptions: true
+      });
+      var code = res.getResponseCode(), body = {};
+      try { body = JSON.parse(res.getContentText()); } catch (e) {}
+      if (code !== 200) { lastErr = models[i] + ': ' + ((body.error && body.error.message) || ('HTTP ' + code)); continue; }
+      var cand = (body.candidates || [])[0] || {};
+      var out = ((cand.content || {}).parts || []).filter(function(pt){ return pt.text && !pt.thought; }).map(function(pt){ return pt.text; }).join('');
+      var m = out.match(/\{[\s\S]*\}/);
+      if (!m) { lastErr = models[i] + ': 대본이 비어 있음'; continue; }
+      return hwCleanScript(JSON.parse(m[0]));
+    } catch (e) { lastErr = models[i] + ': ' + (e && e.message || e); }
+  }
+  throw new Error('대본 만들기 실패 — ' + lastErr);
+}
+function hwSpeak(props, text) {
+  var key = props.getProperty('ELEVENLABS_API_KEY'), voice = String(props.getProperty('ELEVENLABS_VOICE_ID') || '').trim();
+  var num = function(k, d){ var v = parseFloat(props.getProperty(k)); return isNaN(v) ? d : v; };
+  var models = [], lastErr = '';
+  [props.getProperty('ELEVENLABS_MODEL'), 'eleven_v4', 'eleven_multilingual_v2'].forEach(function(m){ if (m && models.indexOf(m) < 0) models.push(m); });
+  for (var i = 0; i < models.length; i++) {
+    var payload = { text: text, model_id: models[i], voice_settings: { stability: num('ELEVENLABS_STABILITY', 0.99), similarity_boost: num('ELEVENLABS_SIMILARITY', 0.8), speed: num('ELEVENLABS_SPEED', 1) } };
+    if (models[i] !== 'eleven_multilingual_v2') payload.language_code = 'ko';
+    var res = UrlFetchApp.fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voice) + '/with-timestamps?output_format=mp3_44100_64', {
+      method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, payload: JSON.stringify(payload), muteHttpExceptions: true
+    });
+    var code = res.getResponseCode(), body = {};
+    try { body = JSON.parse(res.getContentText()); } catch (e) {}
+    if (code === 200 && body.audio_base64 && (body.alignment || body.normalized_alignment)) return { audio: body.audio_base64, al: body.alignment || body.normalized_alignment, model: models[i] };
+    var d = body.detail, why = (d && (d.message || d.status)) || (typeof d === 'string' ? d : (d ? JSON.stringify(d) : '')) || ('HTTP ' + code);
+    lastErr = String(why).slice(0, 200);
+    if (code === 401 || code === 403) { lastErr = '일레븐랩스 키가 틀리거나 권한·크레딧이 부족해요 (' + lastErr + ')'; break; }
+    if (code === 404) { lastErr = '음성 ID를 찾을 수 없어요. ELEVENLABS_VOICE_ID를 확인해 주세요 (' + lastErr + ')'; break; }
+  }
+  throw new Error('목소리 만들기 실패 — ' + lastErr);
+}
+
+function aiHwVideo(data) {
+  var qid = String(data.questionId || ''), props = PropertiesService.getScriptProperties();
+  if (!qid) return { success: false, msg: 'questionId 없음' };
+  var docId = qid + '__hw', nowKst = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy.MM.dd HH:mm');
+  try {
+    if (!props.getProperty('ELEVENLABS_API_KEY')) throw new Error('ELEVENLABS_API_KEY가 Apps Script 스크립트 속성에 없어요.');
+    if (!props.getProperty('ELEVENLABS_VOICE_ID')) throw new Error('ELEVENLABS_VOICE_ID(음성 ID)가 Apps Script 스크립트 속성에 없어요.');
+    var geminiKey = props.getProperty('GEMINI_API_KEY');
+    if (!geminiKey) throw new Error('GEMINI_API_KEY가 Apps Script 스크립트 속성에 없어요.');
+    var images = [];
+    aiExtractDriveIds(data.content).forEach(function(id){
+      try {
+        var blob = DriveApp.getFileById(id).getBlob(), mime = blob.getContentType() || '';
+        if (mime.indexOf('image/') !== 0) return;
+        var bytes = blob.getBytes();
+        if (bytes.length <= 4.5 * 1024 * 1024) images.push({ mime: mime === 'image/jpg' ? 'image/jpeg' : mime, data: Utilities.base64Encode(bytes) });
+      } catch (e) { Logger.log('[aiHwVideo] 이미지 읽기 실패 ' + id + ': ' + e); }
+    });
+    var ask = '제목: ' + (data.title || '') + '\n질문 내용:\n' + aiHtmlToText(data.content)
+      + (images.length ? '\n(첨부된 사진 ' + images.length + '장이 문제 사진입니다.)' : '')
+      + '\n\n[풀이 초안]\n' + String(data.draftText || '(없음 — 직접 푸세요)')
+      + (data.note ? '\n\n[선생님 요청 — 반드시 반영]\n' + String(data.note).slice(0, 500) : '');
+    var script = hwAskScript(geminiKey, images, ask);
+    var text = hwJoinText(script);
+    if (text.length > HW_MAX_CHARS) throw new Error('대본이 너무 길게 나왔어요(' + text.length + '자). 다시 만들기를 눌러 주세요.');
+    var sp = hwSpeak(props, text);
+    script.dur = hwApplyTimes(script, text, sp.al);
+    var glyphs = null;
+    try { glyphs = hwPickGlyphs(script); } catch (e) { Logger.log('[aiHwVideo] 글씨 파일 읽기 실패: ' + e); }
+    script.glyphs = glyphs || {};
+    // Firestore 문서 하나는 1MB까지라 목소리는 나눠 저장(목소리 먼저, 목록 문서는 맨 마지막)
+    var CH = 700000, n = Math.ceil(sp.audio.length / CH);
+    for (var i = 0; i < n; i++) hwSaveDoc(docId + '_a' + i, { d: sp.audio.substr(i * CH, CH) });
+    hwSaveDoc(docId, { data: JSON.stringify(script), audioN: n, error: '', createdAt: nowKst, voiceModel: sp.model, chars: text.length, noFont: glyphs ? '' : '1' });
+    return { success: true, chars: text.length };
+  } catch (err) {
+    var msg = String(err && err.message || err);
+    Logger.log('[aiHwVideo] ' + msg);
+    // 예전에 만든 영상이 있으면 지우지 않고 오류만 같이 남김
+    try { firestorePatchFields('qna_ai_drafts', docId, { error: msg.slice(0, 500), errorAt: nowKst }); } catch (e) {}
+    return { success: false, msg: msg };
   }
 }
 

@@ -630,6 +630,39 @@ api.getAiDraft = function(db, p){
   }, function(){ return { draft:null }; });
 };
 
+// 선생님 목소리 + 손글씨 풀이 영상 (2026-12-21). Code.gs aiHwVideo가 qna_ai_drafts/{질문id}__hw(대본·시각·획)와
+// {질문id}__hw_a0,_a1…(목소리 mp3 조각)에 저장. 이건 선생님/조교만 읽을 수 있고, "답변에 넣기"를 누르면
+// publishHwVideo가 qna_answers/hw_{질문id}… 로 복사해서 그때부터 학생도 볼 수 있음(questionId 필드가 없어 답변 조회에는 안 걸림).
+function hwVideoRef(db, qid, pub, part){
+  var tail = part == null ? '' : '_a' + part;
+  return pub ? db.collection('qna_answers').doc('hw_' + qid + tail) : db.collection('qna_ai_drafts').doc(qid + '__hw' + tail);
+}
+api.getHwVideo = function(db, p){
+  var qid = String(p.questionId||''), pub = String(p.pub||'') === '1';
+  return hwVideoRef(db, qid, pub).get().then(function(d){
+    if (!d.exists) return { success:true, video:null };
+    var r = d.data(), v = { data:r.data||'', error:r.error||'', errorAt:r.errorAt||'', createdAt:r.createdAt||'', chars:+r.chars||0, noFont:r.noFont||'' }, n = +r.audioN||0;
+    if (String(p.audio||'') !== '1' || !n) return { success:true, video:v };
+    var jobs = []; for (var i=0;i<n;i++) jobs.push(hwVideoRef(db, qid, pub, i).get());
+    return Promise.all(jobs).then(function(ds){
+      if (ds.some(function(x){ return !x.exists; })) return { success:false, msg:'목소리 파일이 빠져 있어요. 다시 만들어 주세요.' };
+      v.audio = ds.map(function(x){ return x.data().d||''; }).join('');
+      return { success:true, video:v };
+    });
+  }).catch(function(e){ return { success:false, msg:String(e && (e.code||e.message) || e) }; });
+};
+api.publishHwVideo = function(db, p){
+  var qid = String(p.questionId||'');
+  return hwVideoRef(db, qid, false).get().then(function(d){
+    if (!d.exists || !d.data().data) return { success:false, msg:'만들어진 영상이 없어요.' };
+    var r = d.data(), n = +r.audioN||0, jobs = [];
+    for (var i=0;i<n;i++) (function(i){ jobs.push(hwVideoRef(db, qid, false, i).get().then(function(a){ return hwVideoRef(db, qid, true, i).set({ hwFor:qid, d:a.data().d }); })); })(i);
+    return Promise.all(jobs).then(function(){
+      return hwVideoRef(db, qid, true).set({ hwFor:qid, data:r.data, audioN:n, createdAt:r.createdAt||'', publishedAt:nowStr() });
+    }).then(function(){ return { success:true }; });
+  }).catch(function(e){ return { success:false, msg:String(e && (e.code||e.message) || e) }; });
+};
+
 api.getQuestions = function(db, p){
   return db.collection('qna').get().then(function(snap){
     var isTeacher = p.role === 'teacher' || p.role === 'assistant';
@@ -699,7 +732,7 @@ api.submitAnswer = function(db, p){
     id:id, questionId:String(p.questionId||''), content:p.content||'', date:nowStr(), answeredBy:p.by||'김민관 선생님'
   }).then(function(){
     return db.collection('qna').doc(String(p.questionId)).update({ status:'answered' }).catch(function(){});
-  }).then(function(){ return { success:true }; });
+  }).then(function(){ return { success:true, id:id }; });
 };
 
 api.updateAnswer = function(db, p){
@@ -3583,7 +3616,7 @@ window.fetch = function(url, opts){
       var postAction = bodyObj.action || '';
       // 파일 업로드(uploadFile)와 알림톡 발송(sendAlimtalk)만 진짜 Apps Script로 통과
       // (외부에서 이 주소를 직접 호출해 알림톡을 무단 발송/파일을 무단 업로드하지 못하도록 앱 전용 토큰을 자동으로 붙여서 보냄)
-      if (postAction === 'uploadFile' || postAction === 'sendAlimtalk' || postAction === 'getFileBase64' || postAction === 'aiDraftAnswer' || postAction === 'aiNoteImage' || postAction === 'aiReadAnswerKey' || postAction === 'aiClassifyExam' || !postAction) {
+      if (postAction === 'uploadFile' || postAction === 'sendAlimtalk' || postAction === 'getFileBase64' || postAction === 'aiDraftAnswer' || postAction === 'aiNoteImage' || postAction === 'aiHwVideo' || postAction === 'aiReadAnswerKey' || postAction === 'aiClassifyExam' || !postAction) {
         if (postAction) {
           bodyObj.appToken = APP_SHARED_TOKEN;
           opts = Object.assign({}, opts, { body: JSON.stringify(bodyObj) });
