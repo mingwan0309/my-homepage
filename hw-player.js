@@ -6,6 +6,7 @@
 (function(){
 'use strict';
 var W = 1080, H = 1250, SIZE = 92, LEFT = 104, RIGHT = 1016;
+var PEN = 7.2; // 글씨 굵기(모든 글자 똑같이). 글씨체 윤곽(p)은 원본 펜 굵기가 제각각이라 안 쓰고, 획(s)만 같은 굵기로 그음
 var INK = { k:'#1c202c', r:'#d63031', b:'#1e5ac8' };
 // 폰트에 없는 수학 기호는 획으로 직접 그림 (단위 1000, 위쪽이 +)
 var CUSTOM = {
@@ -85,6 +86,25 @@ function layout(nodes, size, G) {
 }
 function polyLen(p) { var L = 0; for (var i = 2; i < p.length; i += 2) L += Math.hypot(p[i] - p[i-2], p[i+1] - p[i-1]); return L; }
 
+// 꺾인 선을 부드러운 곡선으로 (많이 꺾인 모서리는 그대로 둠 — 4, 7, ㄱ 같은 글자가 뭉개지지 않게)
+function smooth(p) {
+  var n = p.length / 2; if (n < 3) return p;
+  var X = function(i){ return p[i*2]; }, Y = function(i){ return p[i*2+1]; }, tan = [];
+  for (var i = 0; i < n; i++) {
+    if (!i || i === n - 1) { tan.push(null); continue; }
+    var ax = X(i) - X(i-1), ay = Y(i) - Y(i-1), bx = X(i+1) - X(i), by = Y(i+1) - Y(i), A = Math.hypot(ax, ay) || 1, B = Math.hypot(bx, by) || 1;
+    if ((ax * bx + ay * by) / (A * B) < .35) { tan.push(null); continue; }
+    var tx = ax / A + bx / B, ty = ay / A + by / B, T = Math.hypot(tx, ty) || 1; tan.push([tx / T, ty / T]);
+  }
+  var out = [X(0), Y(0)];
+  for (i = 0; i < n - 1; i++) {
+    var d = Math.hypot(X(i+1) - X(i), Y(i+1) - Y(i)) / 3, a = tan[i] || [(X(i+1) - X(i)) / (3 * d || 1), (Y(i+1) - Y(i)) / (3 * d || 1)], b = tan[i+1] || [(X(i+1) - X(i)) / (3 * d || 1), (Y(i+1) - Y(i)) / (3 * d || 1)];
+    var c1 = [X(i) + a[0] * d, Y(i) + a[1] * d], c2 = [X(i+1) - b[0] * d, Y(i+1) - b[1] * d];
+    for (var k = 1; k <= 5; k++) { var u = k / 5, v = 1 - u; out.push(v*v*v*X(i) + 3*v*v*u*c1[0] + 3*v*u*u*c2[0] + u*u*u*X(i+1), v*v*v*Y(i) + 3*v*v*u*c1[1] + 3*v*u*u*c2[1] + u*u*u*Y(i+1)); }
+  }
+  return out;
+}
+
 /* ---- 대본 → 그릴 것 목록 ---- */
 function build(data) {
   var G = data.glyphs || {}, ink = [], lines = [], cur = null, writes = [];
@@ -110,8 +130,8 @@ function build(data) {
     var o = { x0: x, x1: x + box.w, line: cur, box: box, items: [], c: INK[p.c] || INK.k };
     seg.forEach(function(sg){
       var d = dur * sg.len / total;
-      var it = { it: sg.it, ps: sg.ps, L: sg.L, x: x + sg.it.x, y: sg.it.y, line: cur, t0: t, t1: t + d, c: o.c, lw: size * .062 };
-      if (sg.it.k === 'g') it.path = new Path2D(G[sg.it.c].p);
+      var it = { it: sg.it, ps: sg.ps, L: sg.L, x: x + sg.it.x, y: sg.it.y, line: cur, t0: t, t1: t + d, c: o.c, lw: PEN * Math.min(1, size / SIZE) * (sg.it.z && sg.it.z < size * .7 ? .86 : 1) };
+      if (sg.it.k === 'g') { it.ps = sg.ps.map(smooth); it.L = it.ps.map(polyLen); }
       o.items.push(it); ink.push(it); t += d;
     });
     o.end = t; cur.x = x + box.w;
@@ -180,11 +200,7 @@ function draw(t) {
     var a = S.sc.ink[n]; if (t < a.t0) break;
     var f = Math.min(1, (t - a.t0) / Math.max(.01, a.t1 - a.t0)), k = a.it.k, pos = null;
     c.save(); c.translate(a.x, a.line.y + a.y); c.fillStyle = c.strokeStyle = a.c;
-    if (k === 'g') {
-      var z = a.it.z / 1000; c.scale(z, -z);
-      if (f >= 1) c.fill(a.path);
-      else { c.clip(a.path); c.scale(1 / z, -1 / z); c.lineWidth = a.it.z * .15; pos = strokePart(c, a.ps, a.L, f); }
-    } else if (k === 'f') {
+    if (k === 'f') {
       c.font = a.it.z + 'px "Gamja Flower","Nanum Pen Script",sans-serif';
       if (f < 1) { c.beginPath(); c.rect(-4, -a.it.z, (a.it.adv + 8) * f, a.it.z * 1.5); c.clip(); pos = [a.it.adv * f, -a.it.z * .25 + Math.sin(f * 14) * a.it.z * .2]; }
       c.fillText(a.it.c, 0, 0); c.lineWidth = 1.2; c.strokeText(a.it.c, 0, 0);

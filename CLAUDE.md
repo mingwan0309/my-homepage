@@ -158,7 +158,7 @@
   - **하루 최대 20개(`HW_DAILY_LIMIT`)** 안전장치가 있음(주소·토큰이 공개라 마구 호출될 수 있어서) — 빼지 말 것.
   - 다시 만들다 실패해도 예전 영상은 안 지우고 `error`만 남김.
 - **선생님 글씨 획 데이터** `손글씨폰트/minkwan_hand_strokes.json`(`make_strokes.py`가 ttf에서 생성, 373자)은 **드라이브에만 있고 git 제외 — 공개 저장소에 올리지 말 것.** Apps Script가 **파일 이름으로** 찾아 영상에 쓰인 글자만 꺼내 넣음(이름 바꾸면 못 찾음 → 비슷한 손글씨 Gamja Flower로 대체되고 화면에 안내). 글자를 늘려 ttf를 다시 만들면 `make_strokes.py`도 다시 실행할 것.
-- **화면(`hw-player.js`, qna.html에서 `?v=N` — 고치면 올릴 것):** `mkHwPlayer.open({data,audio,problemImg})`. 수식 표기 `x^{2}` `a_{1}` `frac{}{}` `sqrt{}`만 이해함. 없는 기호는 `CUSTOM`에 획으로 추가. ⚠ 웹폰트는 글자 묶음별로 받으므로 **실제 쓸 글자를 `document.fonts.load`에 넘겨야** 폭이 맞음(안 그러면 글자가 겹침).
+- **화면(`hw-player.js`, qna.html에서 `?v=N` — 고치면 올릴 것):** `mkHwPlayer.open({data,audio,problemImg})`. 수식 표기 `x^{2}` `a_{1}` `frac{}{}` `sqrt{}`만 이해함. 없는 기호는 `CUSTOM`에 획으로 추가. **글씨는 윤곽(p)이 아니라 획(s)을 같은 굵기(`PEN`)로 그음** — 윤곽으로 채우면 원본 펜 굵기가 글자마다 달라 들쭉날쭉해짐(2026-12-22 사용자 지적, 되돌리지 말 것). ⚠ 웹폰트는 글자 묶음별로 받으므로 **실제 쓸 글자를 `document.fonts.load`에 넘겨야** 폭이 맞음(안 그러면 글자가 겹침).
 - **학생 공개:** `api.publishHwVideo`가 `qna_answers/hw_{질문id}…`로 복사(규칙 변경 불필요, `questionId` 필드가 없어 답변 조회에 안 걸림). 답변 본문에는 `<p class="mk-hw" data-hw="질문id">` 버튼만 들어감. 다시 만든 영상은 **"답변에 넣기"를 다시 눌러야** 학생 화면이 바뀜. 조교는 `qna_answers` 쓰기 규칙이 교사 전용이라 넣기가 거부됨(답변 작성도 마찬가지 — 규칙 v16 확인).
 - 문제 사진이 가로로 넓으면 사진을 그대로, 세로로 길면 AI가 옮겨 적은 글로 문제를 보여줌.
 - 같이 고친 버그: 답변을 등록한 직후 바로 수정하면 저장이 안 되던 것(화면이 가짜 번호를 기억하고 있었음 → `submitAnswer`가 실제 id를 돌려줌). firebase-api v76.
