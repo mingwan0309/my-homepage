@@ -2330,6 +2330,7 @@ function aiDraftAnswer(data) {
 // ⚠️ 한 번 만들 때마다 대본 글자 수만큼 일레븐랩스 크레딧이 나감(1분 ≈ 400).
 var HW_FONT_FILE = 'minkwan_hand_strokes.json'; // 선생님 손글씨 획 데이터(드라이브에만 있음, 공개 저장소에 올리지 말 것)
 var HW_MAX_CHARS = 900;
+var HW_DAILY_LIMIT = 20; // 하루에 만들 수 있는 최대 개수 — 누가 이 주소를 마구 호출해도 크레딧이 다 나가지 않게 하는 안전장치(빼지 말 것)
 var HW_SCRIPT_SYSTEM = [
   '당신은 한국 고등학교 수학 선생님입니다. 학생 한 명에게 공책에 써 가며 말로 설명하는 1분 안팎의 풀이 영상 대본을 만듭니다.',
   '검토된 풀이 초안이 주어지면 그 풀이와 답을 따르되, 초안에 계산 실수가 있으면 바로잡으세요.',
@@ -2510,6 +2511,12 @@ function aiHwVideo(data) {
     var script = hwAskScript(geminiKey, images, ask);
     var text = hwJoinText(script);
     if (text.length > HW_MAX_CHARS) throw new Error('대본이 너무 길게 나왔어요(' + text.length + '자). 다시 만들기를 눌러 주세요.');
+    var lock = LockService.getScriptLock(); lock.waitLock(10000);
+    try {
+      var today = nowKst.slice(0, 10), used = String(props.getProperty('hwDailyCount') || '').split('|'), cnt = used[0] === today ? (+used[1] || 0) : 0;
+      if (cnt >= HW_DAILY_LIMIT) throw new Error('오늘 만들 수 있는 영상 수(' + HW_DAILY_LIMIT + '개)를 다 썼어요. 내일 다시 만들어 주세요.');
+      props.setProperty('hwDailyCount', today + '|' + (cnt + 1));
+    } finally { lock.releaseLock(); }
     var sp = hwSpeak(props, text);
     script.dur = hwApplyTimes(script, text, sp.al);
     var glyphs = null;

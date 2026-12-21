@@ -154,6 +154,7 @@
 - **서버(Code.gs `aiHwVideo`, `hw*`):** Gemini가 대본 JSON(`HW_SCRIPT_SYSTEM`, steps→parts{say 한글발음, write 수식, same, color, circle}) → 일레븐랩스 `/with-timestamps`(글자별 시각, 모델 `eleven_v4` 우선·실패 시 `eleven_multilingual_v2`, 안정성 0.99·유사성 0.8 = 사용자가 고른 값) → `qna_ai_drafts/{질문id}__hw`(data=JSON 문자열, audioN) + `{질문id}__hw_a0,_a1…`(목소리 base64 조각, 문서 1MB 제한 때문에 나눔).
   - 스크립트 속성 **`ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`(필수)**, `ELEVENLABS_MODEL/STABILITY/SIMILARITY/SPEED`(선택). 키는 코드에 절대 넣지 말 것. **둘 중 하나라도 없으면 자동 만들기는 조용히 건너뜀**(글 초안·노트 사진은 그대로).
   - 자동 실행은 `aiDraftAnswer` 끝(노트 사진 다음, 알림톡 전)에서 **질문이 처음 올라왔을 때만**(`silent`면 안 함, 4분 넘게 지났으면 건너뜀 — Apps Script 6분 제한). 1분 영상 ≈ 크레딧 400, 스타터 요금제 월 3만 ≈ 80개.
+  - **하루 최대 20개(`HW_DAILY_LIMIT`)** 안전장치가 있음(주소·토큰이 공개라 마구 호출될 수 있어서) — 빼지 말 것.
   - 다시 만들다 실패해도 예전 영상은 안 지우고 `error`만 남김.
 - **선생님 글씨 획 데이터** `손글씨폰트/minkwan_hand_strokes.json`(`make_strokes.py`가 ttf에서 생성, 373자)은 **드라이브에만 있고 git 제외 — 공개 저장소에 올리지 말 것.** Apps Script가 **파일 이름으로** 찾아 영상에 쓰인 글자만 꺼내 넣음(이름 바꾸면 못 찾음 → 비슷한 손글씨 Gamja Flower로 대체되고 화면에 안내). 글자를 늘려 ttf를 다시 만들면 `make_strokes.py`도 다시 실행할 것.
 - **화면(`hw-player.js`, qna.html에서 `?v=N` — 고치면 올릴 것):** `mkHwPlayer.open({data,audio,problemImg})`. 수식 표기 `x^{2}` `a_{1}` `frac{}{}` `sqrt{}`만 이해함. 없는 기호는 `CUSTOM`에 획으로 추가. ⚠ 웹폰트는 글자 묶음별로 받으므로 **실제 쓸 글자를 `document.fonts.load`에 넘겨야** 폭이 맞음(안 그러면 글자가 겹침).

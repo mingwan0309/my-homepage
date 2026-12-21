@@ -528,6 +528,7 @@ async function loadAiDraft(qid) {
 var hwvCur = null, hwvQid = '', hwvBusy = {};
 async function hwvLoad(qid) {
   hwvCur = null; hwvQid = qid;
+  if (!/^[\w-]+$/.test(qid)) { document.getElementById('hwv-box').style.display = 'none'; return; }   // 이상한 질문 번호는 HTML에 넣지 않음
   try {
     var r = await fetch(SU + '?action=getHwVideo&questionId=' + encodeURIComponent(qid)).then(function(r){ return r.json(); });
     if (hwvQid !== qid) return;
@@ -577,6 +578,7 @@ async function hwvPlay(qid, pub) {
 }
 async function hwvToAnswer() {
   var qid = hwvQid, b = document.getElementById('hwv-put');
+  if (!/^[\w-]+$/.test(qid)) return;
   b.disabled = true; b.textContent = '넣는 중...';
   var r = null; try { r = await fetch(SU + '?action=publishHwVideo&questionId=' + encodeURIComponent(qid)).then(function(r){ return r.json(); }); } catch(e) {}
   b.disabled = false; b.textContent = '✅ 답변에 넣기';
