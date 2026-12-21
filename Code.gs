@@ -610,6 +610,15 @@ function sendAlimtalk(data) {
   var result = sendAlimtalkMessages(data.messages || []);
   return json(result);
 }
+// 날짜별 알림톡 발송 수(alimtalk_날짜)가 쌓여 스크립트 속성이 50개를 넘으면 설정 화면이 읽기 전용이 됨(2026-12-22에 겪음).
+// 지난 날짜 것만 지움(오늘 것과 API 키 등 다른 속성은 안 건드림). 매일 첫 발송 때 자동 실행, 편집기에서 직접 실행해도 됨.
+function cleanProps() {
+  var props = PropertiesService.getScriptProperties();
+  var today = 'alimtalk_' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  var old = props.getKeys().filter(function(k){ return /^alimtalk_\d{4}-\d{2}-\d{2}$/.test(k) && k < today; });
+  old.forEach(function(k){ props.deleteProperty(k); });
+  Logger.log('지난 발송 기록 ' + old.length + '개를 지웠어요. 남은 속성: ' + props.getKeys().length + '개');
+}
 function sendAlimtalkMessages(rawMessages) {
   var SOLAPI_API_KEY    = 'NCSEJXE3QUXKS9BN';
   var SOLAPI_API_SECRET = 'BSRANAXM4UFOYGSD1OX9VOTE5FORTCOL';
@@ -622,6 +631,7 @@ function sendAlimtalkMessages(rawMessages) {
   var props = PropertiesService.getScriptProperties();
   var todayKey = 'alimtalk_' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
   var sentToday = Number(props.getProperty(todayKey) || 0);
+  if (!sentToday) { try { cleanProps(); } catch (e) { Logger.log('[cleanProps] ' + e); } }
   var requestCount = (rawMessages || []).length;
   if (sentToday + requestCount > DAILY_LIMIT) {
     return { success: false, msg: '하루 발송 한도(' + DAILY_LIMIT + '건)를 초과했습니다. 내일 다시 시도해주세요.' };
