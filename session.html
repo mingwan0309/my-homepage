@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>차시 — 김민관 수학</title>
-<script src="firebase-api.js?v=76"></script>
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
+<script src="firebase-api.js?v=77"></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -971,6 +972,8 @@ async function init(){
   fetch(SU+'?action=getSessions&classId='+encodeURIComponent(classId)).then(r=>r.json())
     .then(function(r){classSessions=r.sessions||[];renderSessionDD();}).catch(function(){});
 
+  // 출석·성적·과제를 한꺼번에 미리 물어둠(아래에서 차례로 그릴 때 기다리지 않게)
+  if(window.mkWarm) mkWarm([['getAttendance',{sessionId:sessionId}],['getExams',{sessionId:sessionId}],['getScores',{sessionId:sessionId}],['getHwItems',{sessionId:sessionId}],['getHwStatuses',{sessionId:sessionId}]]);
   document.getElementById('header-class').textContent=classInfo.name;
   var badge=document.getElementById('cls-badge-sm');
   if(badge){var n=classInfo.name||'?';badge.textContent=n[0];badge.style.background=badgeColor(n);}
@@ -1316,11 +1319,10 @@ async function loadFromPrevSession(){
 
 async function confirmAddStudents(){
   if(!samSelected.length){closeSamModal();return;}
-  for(var i=0;i<samSelected.length;i++){
-    var id=samSelected[i];
+  await Promise.all(samSelected.map(function(id){
     attMap[id]={status:'미정',memo:''};
-    await fetch(SU+'?action=setAttendance&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(id)+'&status=미정&memo=');
-  }
+    return fetch(SU+'?action=setAttendance&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(id)+'&status=미정&memo=');
+  }));
   // 새로 추가된 학생이 students 배열에 없으면 allSystemStudents에서 가져와 추가
   samSelected.forEach(function(id){
     if(!students.find(function(s){return s.id===id;})){
@@ -2951,10 +2953,10 @@ async function markAbsenteesForExam(examId){
     (sr.submissions||[]).forEach(function(s){ submittedIds[s.studentId]=true; });
     var noScore=students.filter(function(st){ return !((scoresMap[st.id]||{})[examId]) && !submittedIds[st.id]; });
     if(!noScore.length) return;
-    for(var i=0;i<noScore.length;i++){
-      var st=noScore[i];
-      await fetch(SU+'?action=setScore&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(st.id)+'&examId='+encodeURIComponent(examId)+'&score=&pass=absent&feedback=').then(function(r){return r.json();});
-    }
+    // 한 명씩 기다리면 인원수만큼 느려져서 동시에 저장
+    await Promise.all(noScore.map(function(st){
+      return fetch(SU+'?action=setScore&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(st.id)+'&examId='+encodeURIComponent(examId)+'&score=&pass=absent&feedback=').then(function(r){return r.json();});
+    }));
     await loadScores();
     renderScores();
   }catch(e){ console.warn('[미응시 자동표시] 실패:', e); }

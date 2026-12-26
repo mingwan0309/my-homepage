@@ -6,7 +6,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
-<script src="firebase-api.js?v=76"></script>
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
+<script src="firebase-api.js?v=77"></script>
 <script src="mathterm-game.js?v=2"></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
@@ -2549,13 +2550,14 @@ async function sfApply(){
   var btn=document.getElementById('sf-apply');
   btn.disabled=true;
   var ok=0, fail=[];
-  for(var i=0;i<jobs.length;i++){
-    btn.textContent='바꾸는 중… ('+(i+1)+'/'+jobs.length+')';
+  btn.textContent='바꾸는 중…';
+  // 한 명씩 기다리면 학생 수만큼 느려져서 동시에 저장함
+  await Promise.all(jobs.map(async function(job){
     try{
-      var j=await fetch(SU+'?action=updateStudentInfo&id='+encodeURIComponent(jobs[i].id)+'&school='+encodeURIComponent(jobs[i].to)).then(function(r){return r.json();});
-      if(j&&j.success) ok++; else fail.push(jobs[i].name);
-    }catch(e){ fail.push(jobs[i].name); }
-  }
+      var j=await fetch(SU+'?action=updateStudentInfo&id='+encodeURIComponent(job.id)+'&school='+encodeURIComponent(job.to)).then(function(r){return r.json();});
+      if(j&&j.success) ok++; else fail.push(job.name);
+    }catch(e){ fail.push(job.name); }
+  }));
   btn.disabled=false; btn.textContent='적용';
   msg.style.color = fail.length?'#dc2626':'#16a34a';
   msg.textContent = '✅ '+ok+'명 변경 완료' + (fail.length?(' / ❌ 실패 '+fail.length+'명: '+fail.join(', ')):'');
@@ -2903,9 +2905,7 @@ async function deleteSelectedStu(){
   var ids=Object.keys(stuSelected);
   if(!ids.length)return;
   if(!confirm(ids.length+'명을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.'))return;
-  for(var i=0;i<ids.length;i++){
-    await fetch(SU+'?action=deleteStudentAccount&id='+encodeURIComponent(ids[i]));
-  }
+  await Promise.all(ids.map(function(id){ return fetch(SU+'?action=deleteStudentAccount&id='+encodeURIComponent(id)); }));
   loadStu();
 }
 function openEditStudent(){
@@ -3892,15 +3892,21 @@ async function mcSendReminder(id, studentId, name){
   await mcSendAlimtalk(mcStudentPhoneMsgs(studentId,name,today.dateStr,text,true), name, id, '재촉');
   loadMclinic();
 }
+// 방금 바꾼 화면이 실제로 그려질 때까지 한 박자 기다림(confirm 창이 뜨면 화면이 멈추므로)
+function afterPaint(){ return new Promise(function(res){ setTimeout(res, 30); }); }
 async function markMcAttendance(id, studentId, name, status){
   var today=mcTodayInfo();
   var by=(cu&&(cu.name||cu.id))||'';
-  await fetch(SU+'?action=setMandatoryClinicAttendance&id='+encodeURIComponent(id)+'&date='+encodeURIComponent(today.dateStr)+'&status='+encodeURIComponent(status)+'&by='+encodeURIComponent(by));
+  var sv=await fetch(SU+'?action=setMandatoryClinicAttendance&id='+encodeURIComponent(id)+'&date='+encodeURIComponent(today.dateStr)+'&status='+encodeURIComponent(status)+'&by='+encodeURIComponent(by)).then(function(r){return r.json();});
+  // 저장이 안 됐는데 알림톡만 나가는 일이 없게 여기서 멈춤
+  if(!sv||sv.success===false){ alert('출석 저장이 안 됐어요. 다시 눌러주세요.'+(sv&&sv.msg?'\n(이유: '+sv.msg+')':'')); return; }
+  // 화면에 먼저 표시하고 나서 알림톡을 물어봄(발송은 1~2초 걸려서 기다리면 느리게 느껴짐)
+  await loadMclinic(); await afterPaint();
   if(status==='결석'){
-    if(!confirm(name+' 학생·학부모께 결석 알림톡을 바로 보낼까요?')){ loadMclinic(); return; }
+    if(!confirm(name+' 학생·학부모께 결석 알림톡을 바로 보낼까요?')) return;
     await mcSendAlimtalk(mcStudentPhoneMsgs(studentId,name,today.dateStr,name+' 학생이 오늘('+today.dateStr+') 의무클리닉에 오지 않았습니다. 확인 부탁드립니다.'), name, id, '결석');
   } else if(status==='출석'){
-    if(!confirm(name+' 학생·학부모께 출석 알림톡을 바로 보낼까요?')){ loadMclinic(); return; }
+    if(!confirm(name+' 학생·학부모께 출석 알림톡을 바로 보낼까요?')) return;
     await mcSendAlimtalk(mcStudentPhoneMsgs(studentId,name,today.dateStr,name+' 학생이 오늘('+today.dateStr+') 의무클리닉에 출석했습니다.'), name, id, '출석');
   }
   loadMclinic();
@@ -3964,7 +3970,9 @@ function cbPhoneMsgs(studentPhone, parentPhone, name, message){
 }
 function localDateStrAdmin(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 async function markCbAttendance(id, name, attend){
-  await fetch(SU+'?action=setClinicAttendance&id='+encodeURIComponent(id)+'&attend='+encodeURIComponent(attend));
+  var sv=await fetch(SU+'?action=setClinicAttendance&id='+encodeURIComponent(id)+'&attend='+encodeURIComponent(attend)).then(function(r){return r.json();});
+  if(!sv||sv.success===false){ alert('출석 저장이 안 됐어요. 다시 눌러주세요.'+(sv&&sv.msg?'\n(이유: '+sv.msg+')':'')); return; }
+  await loadClinicBookingsToday(); await afterPaint();
   var b=cbTodayList.find(function(x){return x.id===id;});
   if(b && confirm(name+' 학생·학부모께 '+attend+' 알림톡을 바로 보낼까요?')){
     var text=name+' 학생이 오늘 클리닉('+b.clinicName+')에 '+(attend==='결석'?'오지 않았습니다. 확인 부탁드립니다.':'출석했습니다.');
@@ -4164,7 +4172,7 @@ async function loadHwManage(){
   if(mineWrap) mineWrap.style.display=astHasMyStudents()?'flex':'none';
   el.innerHTML='<div style="color:#94a3b8;font-size:13px;">불러오는 중...</div>';
   try{
-    await runAutoCompleteHere();
+    runAutoCompleteHere(loadHwManage); // 기다리지 않음 — 처리된 게 있을 때만 목록을 다시 그림
     var r=await fetch(SU+'?action=getIncompleteHomeworks').then(function(r){return r.json();});
     hwmanageList=r.items||[];
     var stillExist={};
@@ -4173,6 +4181,7 @@ async function loadHwManage(){
     renderHwManageList();
     updateHwBulkBar();
     refreshHwNavBadge();
+    if(window.mkWarm) mkWarm([['getExamAlerts']]); // 옆 탭(테스트 관리)을 눌렀을 때 바로 뜨게
   }catch(e){
     el.innerHTML='<div style="color:#dc2626;font-size:13px;">불러오기 실패</div>';
   }
@@ -4748,12 +4757,12 @@ async function bulkOverdueResolve(){
 // — Apps Script 쪽 Firestore 호출이 할당량(429)으로 막혀도 관리 페이지를 열면 처리되게 하기 위함.
 // 한 번 열 때 한 번만 돌리고(acRanAt), 실패해도 목록 표시는 그대로 진행함.
 var acRanAt = 0;
-async function runAutoCompleteHere(){
+async function runAutoCompleteHere(onChanged){
   if (Date.now() - acRanAt < 60*1000) return;
   acRanAt = Date.now();
   try{
     var r = await fetch(SU+'?action=runAutoCompleteLocal').then(function(r){return r.json();});
-    if (r && r.success && r.count) console.log('[자동완료] ' + r.count + '건 처리됨');
+    if (r && r.success && r.count) { console.log('[자동완료] ' + r.count + '건 처리됨'); if (onChanged) onChanged(); }
     else if (r && !r.success) console.warn('[자동완료] 실패: ' + r.msg);
   }catch(e){ console.warn('[자동완료] 실패: ' + e); }
 }
@@ -4761,7 +4770,7 @@ async function loadTestManage(){
   var el=document.getElementById('testmanage-list');
   el.innerHTML='<div style="color:#94a3b8;font-size:13px;">불러오는 중...</div>';
   try{
-    await runAutoCompleteHere();
+    runAutoCompleteHere(loadTestManage);
     var r=await fetch(SU+'?action=getExamAlerts').then(function(r){return r.json();});
     testmanageList=r.items||[];
     testmanageLoaded=true;
@@ -6440,18 +6449,20 @@ async function loadMyWorkStatus(assistantId,targetElId){
 }
 async function doMyClockIn(assistantId,targetElId){
   if(!window.mkClockIn) return;
+  if(window.mkToast) mkToast('🟢 출근 처리 중…',8000);
   try{
     await window.mkClockIn({ id:assistantId, name:(cu&&cu.name)||'' });
-    loadMyWorkStatus(assistantId,targetElId);
+    if(window.mkToast) mkToast('');loadMyWorkStatus(assistantId,targetElId);
     if(document.getElementById('my-work-history-self')) loadMySelfWorkHistory(assistantId);
   }catch(e){ alert('출근 처리 중 오류가 발생했습니다.'); }
 }
 async function doMyClockOut(assistantId,targetElId){
   if(!window.mkClockOut) return;
   if(!confirm('퇴근 처리하시겠습니까?')) return;
+  if(window.mkToast) mkToast('🔴 퇴근 처리 중…',8000);
   try{
     await window.mkClockOut({ id:assistantId, name:(cu&&cu.name)||'', role:'assistant' });
-    loadMyWorkStatus(assistantId,targetElId);
+    if(window.mkToast) mkToast('');loadMyWorkStatus(assistantId,targetElId);
     if(document.getElementById('my-work-history-self')) loadMySelfWorkHistory(assistantId);
   }catch(e){ alert('퇴근 처리 중 오류가 발생했습니다.'); }
 }

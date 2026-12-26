@@ -9,7 +9,8 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>마이페이지 — 김민관 수학</title>
-<script src="firebase-api.js?v=76"></script>
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
+<script src="firebase-api.js?v=77"></script>
 <script src="home-popup.js?v=4"></script>
 <script src="chat-widget.js" defer></script>
 <script src="faq-data.js"></script>
@@ -1746,7 +1747,7 @@ function dashPhone(id){
 }
 async function normalizeSessionId(){
   try {
-    var db = await window.mkdbReady;
+    var db = await window.mkLiveReady;
     // 후보: 현재 id, 하이픈 추가, 하이픈 제거 (중복 제거)
     var cands = [];
     [session.id, dashPhone(session.id), String(session.id).replace(/[-\s]/g,'')].forEach(function(c){
@@ -1788,7 +1789,7 @@ function switchTab(name) {
 // 로그인 이후에 선생님이 반을 배정/변경한 경우를 반영 (localStorage 세션의 반 정보를 최신으로 갱신)
 async function refreshSessionClass(){
   try{
-    var db = await window.mkdbReady;
+    var db = await window.mkLiveReady;
     var doc = await db.collection('students').doc(session.id).get();
     if(!doc.exists) return;
     var cid = String(doc.data().classId||'');
@@ -1812,7 +1813,7 @@ async function loadInfo() {
   var dc = document.getElementById('dash-class');
   if (dc) dc.textContent = session.className || '내 반';
   try {
-    var db = await window.mkdbReady;
+    var db = await window.mkLiveReady;
     var doc = await db.collection('students').doc(session.id).get();
     if (!doc.exists) return;
     var d = doc.data();
@@ -1824,7 +1825,7 @@ async function loadInfo() {
 async function loadHwLeaderboard(){
   if (!session.classId) return;
   try {
-    var db = await window.mkdbReady;
+    var db = await window.mkLiveReady;
     var doc = await db.collection('class_hw_leaderboard').doc(session.classId).get();
     if (!doc.exists) return;
     var top = doc.data().top || [];
@@ -1859,7 +1860,7 @@ async function loadAttendance() {
     return;
   }
   try {
-    var db = await window.mkdbReady;
+    var db = await window.mkLiveReady;
     var [sesSnap, attSnap] = await Promise.all([
       db.collection('sessions').where('classId','==',String(session.classId)).get(),
       db.collection('attendance').where('studentId','==',String(session.id)).get()
@@ -2064,24 +2065,31 @@ function driveDirectDownload(fileId){
   window.location.href = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fileId);
 }
 // 큰 파일을 한 번에 받으면 구글 쪽 응답이 404로 실패하는 경우가 있어서, 작은 조각(250KB)으로 나눠 받아 이어붙임.
+// 첫 조각으로 전체 크기를 알아낸 다음, 나머지는 4개씩 동시에 받음(예전엔 하나씩 차례로 받아 파일이 크면 수십 초 걸렸음).
 async function fetchFileBytesChunked(fileId, onProgress){
-  var CHUNK=250000;
-  var start=0, total=null, name='', mimeType='', chunks=[];
-  while(true){
+  var CHUNK=250000, got=0, total=0;
+  async function piece(start){
     var res=await fetch(SU,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'getFileBase64',fileId:fileId,start:start,length:CHUNK})});
     var d=await res.json();
-    if(!d.success || !d.base64) return {success:false};
-    var pieceBytes=base64ToBytes(d.base64);
-    chunks.push(pieceBytes);
-    if(total===null){ total=d.totalSize; name=d.name; mimeType=d.mimeType; }
-    start+=pieceBytes.length;
-    if(onProgress) onProgress(start, total);
-    if(pieceBytes.length===0 || start>=total) break;
+    if(!d.success || !d.base64) throw new Error(d.msg||d.error||'조각 받기 실패');
+    d.bytes=base64ToBytes(d.base64); d.base64='';
+    got+=d.bytes.length; total=d.totalSize;
+    if(onProgress) onProgress(got, total);
+    return d;
   }
-  var all=new Uint8Array(start);
-  var off=0;
-  chunks.forEach(function(c){ all.set(c, off); off+=c.length; });
-  return {success:true, bytes:all, name:name, mimeType:mimeType};
+  async function pieceRetry(start){ try{ return await piece(start); }catch(e){ return await piece(start); } }
+  try{
+    var first=await piece(0);
+    var all=new Uint8Array(total);
+    all.set(first.bytes.subarray(0,total), 0);
+    var next=CHUNK;
+    async function worker(){
+      while(next<total){ var at=next; next+=CHUNK; all.set((await pieceRetry(at)).bytes, at); }
+    }
+    await Promise.all([worker(),worker(),worker(),worker()]);
+    if(got!==total) throw new Error('받은 크기가 다름 '+got+'/'+total);
+    return {success:true, bytes:all, name:first.name, mimeType:first.mimeType};
+  }catch(e){ console.warn('[다운로드] 실패:', e); return {success:false}; }
 }
 async function downloadMat(id){
   var m=matList.find(function(x){return x.id===id;});

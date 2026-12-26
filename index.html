@@ -8,7 +8,8 @@
 <style>html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;}</style>
 <script>['gesturestart','gesturechange','gestureend'].forEach(function(ev){document.addEventListener(ev,function(e){e.preventDefault();},{passive:false});});</script>
 <title>김민관 수학</title>
-<script src="firebase-api.js?v=76"></script>
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
+<script src="firebase-api.js?v=77"></script>
 <script src="home-popup.js?v=4"></script>
 <script>
   // 폰에서 이미 로그인한 학생은 홍보 홈페이지 대신 바로 마이페이지로 (깜빡임 최소화 위해 head에서 즉시 실행)
@@ -1339,7 +1340,7 @@
         document.getElementById('review-text').value = '';
         document.getElementById('review-write-msg').innerHTML = '';
       } else {
-        msgEl.innerHTML = '<p style="color:#dc2626;font-size:13px;margin-bottom:12px;">아이디 또는 비밀번호가 틀렸습니다</p>';
+        msgEl.innerHTML = '<p style="color:#dc2626;font-size:13px;margin-bottom:12px;">' + (/비활성화/.test(data.msg||'') ? data.msg : '아이디 또는 비밀번호가 틀렸습니다') + '</p>';
       }
     } catch(e) {
       msgEl.innerHTML = '<p style="color:#dc2626;font-size:13px;margin-bottom:12px;">연결 오류가 발생했습니다</p>';
@@ -1446,7 +1447,7 @@
         // 폰에서 학생이 로그인하면 바로 마이페이지로
         if (data.role === 'student' && window.mkIsMobile && window.mkIsMobile()) { location.href = 'mypage.html'; return; }
       } else {
-        msg.innerHTML = '<p style="color:#dc2626;font-size:13px;margin-bottom:12px;">아이디 또는 비밀번호가 틀렸습니다</p>';
+        msg.innerHTML = '<p style="color:#dc2626;font-size:13px;margin-bottom:12px;">' + (/비활성화/.test(data.msg||'') ? data.msg : '아이디 또는 비밀번호가 틀렸습니다') + '</p>';
       }
     } catch(e) {
       msg.innerHTML = '<p style="color:#dc2626;font-size:13px;margin-bottom:12px;">연결 오류가 발생했습니다</p>';

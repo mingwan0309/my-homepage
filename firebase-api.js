@@ -80,6 +80,164 @@ var _dbReady = new Promise(function(resolve, reject){
     .catch(reject);
 });
 
+/* ---------- 읽기를 바로바로 (2026-12-26) ----------
+   예전엔 탭을 누를 때마다 같은 목록을 서버에서 처음부터 다시 받아서 0.5~2초씩 걸렸음.
+   이제 한 번 읽은 조회는 실시간 구독(onSnapshot)으로 붙잡아 두고, 다음부터는 서버를 안 기다리고 바로 돌려줌.
+   다른 기기에서 바뀐 것도 구독으로 들어오므로 옛날 값이 아님(시간으로 버티는 캐시가 아님).
+   ⚠ 규칙: ①서버와 맞춰진 상태(fromCache=false)일 때만 씀 ②화면이 60초 넘게 가려졌다 돌아오면(폰이 연결을 얼림) 전부 버리고 새로 읽음
+   ③get으로 시작하는 조회 액션에만 씀 — 저장하는 액션은 항상 진짜 db로 서버 값을 확인함. */
+var LIVE = new Map();
+var LIVE_MAX = 150, LIVE_MAX_AGE = 10*60*1000;
+function liveDrop(key){ var e = LIVE.get(key); if (e) { LIVE.delete(key); if (e.unsub) e.unsub(); } }
+function liveDropAll(){ Array.from(LIVE.keys()).forEach(function(k){ if (LIVE.get(k).snap) liveDrop(k); }); }
+function liveFresh(e){ return !!(e && e.snap && e.ok && Date.now()-e.at < LIVE_MAX_AGE); }
+function liveGet(key, ref, coll, ids){
+  var e = LIVE.get(key);
+  if (e) {
+    if (!e.snap) return e.p; // 같은 조회가 이미 가는 중이면 같이 기다림
+    if (liveFresh(e)) { LIVE.delete(key); LIVE.set(key, e); return Promise.resolve(e.snap); }
+    liveDrop(key);
+  }
+  e = { coll:coll, ids:ids||null, snap:null, ok:false, map:null, at:Date.now(), unsub:null };
+  LIVE.set(key, e);
+  e.p = new Promise(function(res, rej){
+    var done = false;
+    // 6초 안에 서버와 못 맞추면 구독을 버리고 예전 방식(get) 그대로 처리 — 오프라인일 때 영영 안 끝나는 것 방지
+    var t = setTimeout(function(){ if (done) return; done = true; if (LIVE.get(key) === e) liveDrop(key); else if (e.unsub) e.unsub(); ref.get().then(res, rej); }, 6000);
+    e.unsub = ref.onSnapshot({ includeMetadataChanges:true }, function(s){
+      e.ok = !s.metadata.fromCache;
+      if (!e.ok) return;
+      e.snap = s; e.map = null;
+      if (!done) { done = true; clearTimeout(t); res(s); }
+    }, function(err){
+      if (LIVE.get(key) === e) LIVE.delete(key);
+      if (!done) { done = true; clearTimeout(t); rej(err); }
+    });
+  });
+  // 너무 많이 붙잡지 않게 오래 안 쓴 것부터 정리
+  if (LIVE.size > LIVE_MAX) {
+    var ks = Array.from(LIVE.keys());
+    for (var i=0; i<ks.length && LIVE.size > LIVE_MAX; i++) if (LIVE.get(ks[i]).snap) liveDrop(ks[i]);
+  }
+  return e.p;
+}
+// 이미 붙잡아 둔 조회 안에 그 문서가 있으면 그걸 씀. 없으면 null
+function liveFindDoc(coll, id){
+  var hit = null;
+  LIVE.forEach(function(e){
+    if (hit || e.coll !== coll || !liveFresh(e)) return;
+    if (!e.map) { e.map = {}; if (e.snap.docs) e.snap.docs.forEach(function(d){ e.map[d.id] = d; }); else e.map[e.snap.id] = e.snap; }
+    if (Object.prototype.hasOwnProperty.call(e.map, id)) hit = e.map[id];
+    else if (e.ids && e.ids.indexOf(id) >= 0) hit = { id:id, exists:false, data:function(){ return undefined; } };
+  });
+  return hit;
+}
+// 문서를 하나씩 수십 번 묻던 것을 30개씩 묶어서 한 번에 물어봄 (이 컬렉션들만 — 규칙이 목록 조회를 허용함)
+var LIVE_BATCH = { sessions:1, exams:1, homeworks:1, classes:1, students:1 };
+var liveWait = {};
+function liveDoc(db, coll, id){
+  id = String(id);
+  var hit = liveFindDoc(coll, id);
+  if (hit) return Promise.resolve(hit);
+  var one = function(x){ return liveGet(coll+'/'+x, db.collection(coll).doc(x), coll, [x]); };
+  if (!LIVE_BATCH[coll]) return one(id);
+  if (!liveWait[coll]) {
+    liveWait[coll] = {};
+    Promise.resolve().then(function(){
+      var w = liveWait[coll]; delete liveWait[coll];
+      var ids = Object.keys(w).sort();
+      if (ids.length === 1) { one(ids[0]).then(w[ids[0]].res, w[ids[0]].rej); return; }
+      for (var i=0; i<ids.length; i+=30) (function(part){
+        liveGet(coll+'|in|'+part.join(','), db.collection(coll).where(firebase.firestore.FieldPath.documentId(), 'in', part), coll, part).then(function(snap){
+          var m = {}; snap.docs.forEach(function(d){ m[d.id] = d; });
+          part.forEach(function(x){ w[x].res(m[x] || { id:x, exists:false, data:function(){ return undefined; } }); });
+        }, function(){ part.forEach(function(x){ one(x).then(w[x].res, w[x].rej); }); }); // 묶음이 거부되면 하나씩
+      })(ids.slice(i, i+30));
+    });
+  }
+  var w = liveWait[coll];
+  if (!w[id]) { w[id] = {}; w[id].p = new Promise(function(a, b){ w[id].res = a; w[id].rej = b; }); }
+  return w[id].p;
+}
+function makeLiveDb(db){
+  function q(raw, key, coll){
+    return {
+      where: function(a,b,c){ return q(raw.where(a,b,c), key+'|w'+JSON.stringify([a,b,c]), coll); },
+      orderBy: function(a,b){ return q(raw.orderBy(a, b||'asc'), key+'|o'+a+(b||''), coll); },
+      limit: function(n){ return q(raw.limit(n), key+'|l'+n, coll); },
+      get: function(){ return liveGet(key, raw, coll); }
+    };
+  }
+  return { collection: function(name){
+    var raw = db.collection(name), o = q(raw, name, name);
+    o.doc = function(id){
+      var ref = raw.doc(id);
+      return { id:ref.id, get:function(){ return liveDoc(db, name, ref.id); },
+        set:ref.set.bind(ref), update:ref.update.bind(ref), 'delete':ref['delete'].bind(ref) };
+    };
+    return o;
+  } };
+}
+/* 여러 건을 한꺼번에 저장할 때(선택 30명 처리 등) 묶어서 한 번에 보냄 — 예전엔 한 건씩 줄을 서서 30건에 3~4초 걸렸음.
+   첫 저장은 바로 보내고, 그게 가는 동안 들어온 저장들을 모아 다음 한 번에 보냄(순서는 그대로).
+   묶음이 거부되면(그중 하나라도 권한이 없거나 문서가 없으면) 하나씩 다시 보내서 되는 것은 저장되게 함. */
+function groupWrites(){
+  var P = firebase.firestore.DocumentReference.prototype, raw = {}, wait = [], busy = false, planned = false;
+  function one(j){ return raw[j.m].apply(j.ref, j.args); }
+  function send(jobs){
+    if (jobs.length === 1) return one(jobs[0]).then(jobs[0].res, jobs[0].rej);
+    var b = jobs[0].ref.firestore.batch();
+    try { jobs.forEach(function(j){ b[j.m].apply(b, [j.ref].concat(j.args)); }); }
+    catch(e) { return Promise.all(jobs.map(function(j){ return new Promise(function(r){ r(one(j)); }).then(j.res, j.rej); })); }
+    return b.commit().then(function(){ jobs.forEach(function(j){ j.res(); }); }, function(){
+      return Promise.all(jobs.map(function(j){ return one(j).then(j.res, j.rej); }));
+    });
+  }
+  function flush(){
+    planned = false;
+    if (busy || !wait.length) return;
+    busy = true;
+    var next = function(){ busy = false; flush(); };
+    send(wait.splice(0, 400)).then(next, next);
+  }
+  ['set','update','delete'].forEach(function(m){
+    raw[m] = P[m];
+    P[m] = function(){
+      var j = { ref:this, m:m, args:[].slice.call(arguments) };
+      var p = new Promise(function(a, b){ j.res = a; j.rej = b; });
+      wait.push(j);
+      if (!planned) { planned = true; Promise.resolve().then(flush); }
+      return p;
+    };
+  });
+  // 화면을 떠날 때 아직 안 보낸 게 있으면 기다리지 않고 바로 보냄
+  window.addEventListener('pagehide', function(){ if (wait.length) send(wait.splice(0)); });
+}
+_dbReady.then(groupWrites).catch(function(){});
+
+var _hiddenAt = 0;
+document.addEventListener('visibilitychange', function(){
+  if (document.visibilityState === 'hidden') { _hiddenAt = Date.now(); return; }
+  if (_hiddenAt && Date.now()-_hiddenAt > 60000) liveDropAll();
+  _hiddenAt = 0;
+}, true);
+window.addEventListener('pageshow', function(ev){ if (ev.persisted) liveDropAll(); });
+window.addEventListener('online', liveDropAll);
+var _liveReady = _dbReady.then(function(db){
+  var uid;
+  firebase.auth().onAuthStateChanged(function(u){ var n = u ? u.uid : ''; if (uid !== undefined && uid !== n) liveDropAll(); uid = n; });
+  return makeLiveDb(db);
+});
+_liveReady.catch(function(){});
+function isReadAction(a){ return /^get/.test(a) && a !== 'getHwVideo'; }
+// 화면이 곧 쓸 조회를 미리 보내 둠(결과는 위 구독에 남아서 나중에 물으면 바로 나옴)
+window.mkWarm = function(list){
+  _liveReady.then(function(ldb){
+    list.forEach(function(x){ try { api[x[0]](ldb, x[1]||{}).catch(function(){}); } catch(e) {} });
+  }).catch(function(){});
+};
+window.mkLiveReady = _liveReady;
+
 var AUTH_DOMAIN_SUFFIX = '@mkmath.local';
 function toAuthEmail(loginId){ return loginId + AUTH_DOMAIN_SUFFIX; }
 // 하이픈 없는 번호 → 하이픈 있는 번호 변환 (010-XXXX-XXXX)
@@ -138,8 +296,8 @@ function logActivity(db, actorId, actorName, actorRole, message, code){
 var api = {};
 
 /* === 로그인 / 학생 === */
-function fetchProfileAfterAuth(db, loginId){
-  return db.collection('students').doc(loginId).get().then(function(doc){
+function fetchProfileAfterAuth(db, loginId, known){
+  return (known ? Promise.resolve(known) : db.collection('students').doc(loginId).get()).then(function(doc){
     if (!doc.exists) return { success:false };
     var u = doc.data();
     if (u.active === false) return { success:false, msg:'비활성화된 계정입니다. 선생님께 문의해주세요.' };
@@ -207,8 +365,8 @@ api.login = function(db, p){
     };
     var tryStudentDoc = function(i){
       if (i >= docIds.length) return tryParent(0);
-      return db.collection('students').doc(docIds[i]).get().then(function(doc){
-        if (doc.exists) return fetchProfileAfterAuth(db, docIds[i]);
+      return (i === 0 ? firstStu : db.collection('students').doc(docIds[i]).get()).then(function(doc){
+        if (doc.exists) return fetchProfileAfterAuth(db, docIds[i], doc);
         return tryStudentDoc(i+1);
       }, function(){ return tryStudentDoc(i+1); });
     };
@@ -223,6 +381,9 @@ api.login = function(db, p){
         return { success:true, role:'assistant', name:a.name||a.id, classId:'', className:'', studentId:a.id, studentIds:a.studentIds||[] };
       }, function(){ return tryAssistantDoc(j+1); });
     };
+    // 학생 문서를 미리 같이 물어둠(대부분 학생이라 기다리는 시간이 절반으로 줄어듦) — 조교 우선 순서는 그대로
+    var firstStu = db.collection('students').doc(docIds[0]).get();
+    firstStu.catch(function(){});
     return tryAssistantDoc(0);
   };
 
@@ -377,10 +538,12 @@ api.changeStudentId = function(db, p){
     // ① 새 번호로 학생 문서 만들기
     return newRef.set(data).then(function(){
       // ② 기록 옮기기 — 컬렉션 하나씩 순서대로(한꺼번에 하면 요청이 몰려 실패하기 쉬움)
+      //    (옮길 목록을 읽는 것만 미리 한꺼번에 해둠 — 기다리는 시간이 크게 줄어듦)
+      var reads = SID_MIGRATE.map(function(m){ var r = db.collection(m.c).where(m.f, '==', oldId).get(); r.catch(function(){}); return r; });
       var chain = Promise.resolve();
-      SID_MIGRATE.forEach(function(m){
+      SID_MIGRATE.forEach(function(m, mi){
         chain = chain.then(function(){
-          return db.collection(m.c).where(m.f, '==', oldId).get().then(function(snap){
+          return reads[mi].then(function(snap){
             var jobs = snap.docs.map(function(d){
               var swapped = sidSwapDocId(d.id, oldId, newId);
               if (!swapped) {
@@ -804,6 +967,8 @@ api.getClassStudents = function(db, p){
   var amAssistantP = amTeacher ? Promise.resolve(false) : db.collection('assistants').doc(localPart).get().then(function(d){
     return d.exists && d.data().active !== false;
   }, function(){ return false; });
+  var classP = db.collection('classes').doc(String(p.classId)).get();
+  classP.catch(function(){});
   return amAssistantP.then(function(amAssistant){
     var isStaff = amTeacher || amAssistant;
     var studentsQuery = isStaff
@@ -816,7 +981,7 @@ api.getClassStudents = function(db, p){
           return fake;
         });
     var tasks = [
-      db.collection('classes').doc(String(p.classId)).get(),
+      classP,
       studentsQuery
     ];
     return Promise.all(tasks);
@@ -1006,7 +1171,20 @@ function scoreCalcGrade(rank,total){
   for(var i=0;i<cuts.length;i++){if(rank<=cuts[i])return i+1;}
   return null;
 }
+// 여러 명을 연달아 저장하면 매번 전체를 다시 계산·저장해서 서버 사용량이 (학생 수)²로 늘던 것을 막음:
+// 계산 중에 또 부르면 끝난 뒤 한 번만 더 돌림 (2026-12-26)
+var _rerun = {};
+function runMerged(key, fn){
+  if (_rerun[key]) { _rerun[key].again = true; return _rerun[key].p; }
+  var st = _rerun[key] = { again:false };
+  var loop = function(){ return Promise.resolve(fn()).catch(function(){}).then(function(){ if (st.again) { st.again = false; return loop(); } delete _rerun[key]; }); };
+  st.p = loop();
+  return st.p;
+}
 function recomputeExamRanks(db, examId){
+  return runMerged('rank_'+examId, function(){ return recomputeExamRanksNow(db, examId); });
+}
+function recomputeExamRanksNow(db, examId){
   return db.collection('scores').where('examId','==',String(examId)).get().then(function(snap){
     var docs = snap.docs.filter(function(d){ return d.data().score!==''&&d.data().score!==undefined&&d.data().score!==null; });
     if(!docs.length) return;
@@ -1016,19 +1194,21 @@ function recomputeExamRanks(db, examId){
     var groups = {};
     docs.forEach(function(d){
       var g = String(d.data().paperCode||'');
-      (groups[g] = groups[g] || []).push({ ref:d.ref, score:Number(d.data().score) });
+      (groups[g] = groups[g] || []).push({ ref:d.ref, score:Number(d.data().score), old:d.data() });
     });
-    var batch = db.batch();
+    var batch = db.batch(), changed = 0;
     Object.keys(groups).forEach(function(g){
       var list = groups[g].sort(function(a,b){ return b.score-a.score; });
       var cnt = list.length;
       var avg = Math.round(list.reduce(function(a,b){return a+b.score;},0)/cnt*10)/10;
       list.forEach(function(item){
         var rank = list.filter(function(o){return o.score>item.score;}).length+1;
-        batch.update(item.ref,{ rank:rank, grade:scoreCalcGrade(rank,cnt), cnt:cnt, avg:avg });
+        var grade = scoreCalcGrade(rank,cnt), o = item.old;
+        if (o.rank===rank && o.grade===grade && o.cnt===cnt && o.avg===avg) return;
+        batch.update(item.ref,{ rank:rank, grade:grade, cnt:cnt, avg:avg }); changed++;
       });
     });
-    return batch.commit();
+    if (changed) return batch.commit();
   }).catch(function(){});
 }
 api.setScore = function(db, p){
@@ -1050,19 +1230,18 @@ api.setScore = function(db, p){
   if (p.wrongQuestions!==undefined) { try { var wq = (typeof p.wrongQuestions==='string') ? JSON.parse(p.wrongQuestions) : p.wrongQuestions; if (Array.isArray(wq)) extra.wrongQuestions = wq.map(Number); } catch(e) {} }
   // 시험지 코드(A/B/C) — 같은 시험이라도 다른 시험지를 본 학생끼리는 평균·등수를 따로 계산하기 위해 저장(2026-09-23)
   if (p.paperCode!==undefined) extra.paperCode = String(p.paperCode||'').trim().toUpperCase();
-  return ref.get().then(function(doc){
-    var prevLeaveCount = doc.exists ? (doc.data().examLeaveCount||0) : 0;
-    var prevLeaveLog = doc.exists ? (doc.data().examLeaveLog||[]) : [];
+  // 이탈 기록은 넘어온 경우에만 넣음 — merge라서 안 넘기면 저장돼 있던 값이 그대로 남음(먼저 읽어볼 필요가 없어 저장이 2배 빨라짐)
+  return Promise.resolve().then(function(){
     // merge:true — 예전엔 통째로 덮어써서 학생이 올린 재시험 증빙 사진(examSubmissionUrl)·재촉 이력이 점수만 다시 저장해도 날아갔음.
     // alertResolved:false — 선생님이 점수를 다시 저장하면 "해결 처리"를 자동으로 풀어서, 미통과/미응시면 테스트 관리 목록에 다시 뜨게
     // (실수로 해결 처리한 걸 성적표에서 되돌릴 수 있는 유일한 경로. 통과면 pass 조건에서 걸러져 어차피 목록에 안 뜸).
     var data = {
       id:key, sessionId:String(p.sessionId), studentId:String(p.studentId), examId:String(p.examId),
       score:p.score||'', pass:p.pass||'', feedback:p.feedback||'',
-      examLeaveCount: (p.examLeaveCount!==undefined) ? Number(p.examLeaveCount||0) : prevLeaveCount,
-      examLeaveLog: (newLeaveLog!==undefined) ? newLeaveLog : prevLeaveLog,
       alertResolved:false
     };
+    if (p.examLeaveCount!==undefined) data.examLeaveCount = Number(p.examLeaveCount||0);
+    if (newLeaveLog!==undefined) data.examLeaveLog = newLeaveLog;
     Object.keys(extra).forEach(function(k){ data[k]=extra[k]; });
     return ref.set(data,{merge:true});
   }).then(function(){
@@ -1245,6 +1424,10 @@ api.setExamOpen = function(db, p){
 api.getMyOpenExams = function(db, p){
   var sid = String(p.studentId), classId = String(p.classId||'');
   if (!classId) return Promise.resolve({ exams: [] });
+  var subP = db.collection('exam_submissions').where('studentId','==',sid).get().catch(function(err){
+    console.error('[getMyOpenExams] 제출 기록 조회 실패 — 응시 목록은 그대로 보여줌:', err);
+    return null;
+  });
   return db.collection('sessions').where('classId','==',classId).get().then(function(sesSnap){
     var sessions = liveSessions(docsToArr(sesSnap));
     if (!sessions.length) return { exams: [] };
@@ -1281,10 +1464,7 @@ api.getMyOpenExams = function(db, p){
       // 화면에 아무 안내도 안 떠서 원인을 알 방법이 없었음(로그인에 성공한 번호 형식과 students 문서 ID
       // 형식이 다른 학생은 보안 규칙의 본인 확인에 걸려 실제로 이 조회만 권한거부가 남 — afterSignIn 참고).
       // 지난 제출 기록을 못 읽는 것과 시험 목록을 보여주는 건 별개이므로 여기서 끊어둔다.
-      return db.collection('exam_submissions').where('studentId','==',sid).get().catch(function(err){
-        console.error('[getMyOpenExams] 제출 기록 조회 실패 — 응시 목록은 그대로 보여줌:', err);
-        return null;
-      }).then(function(subSnap){
+      return subP.then(function(subSnap){
         var subsByExamId = {};
         if (subSnap) subSnap.forEach(function(d){ subsByExamId[d.data().examId] = d.data(); });
         // 자기채점이 아직 안 된(selfScore가 없는) 제출은, 제출 당시 exam_keys 읽기가 막혀있었던 옛날 기록일 수 있으므로
@@ -1302,6 +1482,7 @@ api.getMyOpenExams = function(db, p){
             var score = 0, total = 0, wrongQuestions = [];
             key.forEach(function(r){
               if (r.correct == null) return;
+              if (isManualShortQuestion(r)) return; // 글자 정답은 선생님이 직접 채점 — 제출 직후 채점(submitExamAnswers)과 같은 기준
               total += Number(r.points) || 0;
               if (answerMatches(answers[r.q], r.correct, r.type)) score += Number(r.points) || 0;
               else wrongQuestions.push(r.q);
@@ -1449,8 +1630,13 @@ api.updateHwItem = function(db, p){
 // 반별 '숙제왕 베스트 2' 요약 — 학생은 서로의 숙제 기록을 못 읽게 막혀있어서(Firestore 규칙),
 // 교사/조교가 숙제 채점을 저장할 때마다 이 반의 순위를 다시 계산해서 이름 2명만 별도 문서로 저장해둠.
 // 점수/구체 기록은 안 들어가고 이름만 있어서 학생이 읽어도 프라이버시 문제 없음.
+// 숙제 하나 누를 때마다 그 반의 숙제 기록 전체(수백 건)를 서버에서 다시 읽던 것 → 구독해 둔 값으로 계산 (2026-12-26)
 function recomputeClassHwLeaderboard(db, classId){
   if(!classId) return Promise.resolve();
+  return runMerged('hwking_'+classId, function(){ return _liveReady.then(function(ldb){ return recomputeClassHwLeaderboardNow(ldb, classId); }); });
+}
+var _hwKingLast = {};
+function recomputeClassHwLeaderboardNow(db, classId){
   return db.collection('sessions').where('classId','==',String(classId)).get().then(function(snap){
     var sessionIds = snap.docs.filter(function(d){ return d.data().deleted !== true; }).map(function(d){ return d.id; });
     if(!sessionIds.length) return null;
@@ -1472,7 +1658,9 @@ function recomputeClassHwLeaderboard(db, classId){
       var ranked = ids.map(function(id){ return { studentId:id, name:nameMap[id]||id, complete:tally[id].complete }; })
         .sort(function(a,b){ if(b.complete!==a.complete) return b.complete-a.complete; return a.name.localeCompare(b.name,'ko'); })
         .slice(0,2);
-      return db.collection('class_hw_leaderboard').doc(String(classId)).set({ classId:String(classId), top:ranked, updatedAt:nowStr() });
+      var sig = JSON.stringify(ranked);
+      if (_hwKingLast[classId] === sig) return;
+      return db.collection('class_hw_leaderboard').doc(String(classId)).set({ classId:String(classId), top:ranked, updatedAt:nowStr() }).then(function(){ _hwKingLast[classId] = sig; });
     });
   }).catch(function(){});
 }
@@ -1482,9 +1670,9 @@ api.setHwStatus = function(db, p){
     id:key, sessionId:String(p.sessionId), studentId:String(p.studentId), hwId:String(p.hwId),
     pass:p.pass||'', feedback:p.feedback||''
   },{merge:true}).then(function(){
-    db.collection('sessions').doc(String(p.sessionId)).get().then(function(d){
+    _liveReady.then(function(ldb){ return ldb.collection('sessions').doc(String(p.sessionId)).get(); }).then(function(d){
       if(d.exists) recomputeClassHwLeaderboard(db, d.data().classId);
-    });
+    }).catch(function(){});
     return { success:true };
   });
 };
@@ -1552,6 +1740,7 @@ function hwUrlsToArray(v){
 // 학생 마이페이지: 내 과제 전체 현황 (과제명/반/차시/상태/제출증빙 포함해서 조립)
 api.getMyHomeworkStatus = function(db, p){
   var studentId = String(p.studentId);
+  var classesP = db.collection('classes').get(); classesP.catch(function(){});
   return db.collection('hw_status').where('studentId','==',studentId).get().then(function(snap){
     var rows = docsToArr(snap);
     if (!rows.length) return { items: [] };
@@ -1568,7 +1757,7 @@ api.getMyHomeworkStatus = function(db, p){
       var sesMap={}; res[1].forEach(function(d){ if(d.exists) sesMap[d.id]=d.data(); });
       var classIds=[];
       Object.keys(sesMap).forEach(function(k){ var cid=String(sesMap[k].classId||''); if(cid && classIds.indexOf(cid)<0) classIds.push(cid); });
-      return Promise.all(classIds.map(function(id){ return db.collection('classes').doc(id).get(); })).then(function(classDocs){
+      return classesP.then(function(classDocs){
         var clsMap={}; classDocs.forEach(function(d){ if(d.exists) clsMap[d.id]=d.data(); });
         var items = rows.filter(function(r){ return hwMap[r.hwId]; }).map(function(r){
           var hw=hwMap[r.hwId]||{}, ses=sesMap[r.sessionId]||{}, cls=clsMap[String(ses.classId||'')]||{};
@@ -1890,6 +2079,7 @@ api.getGameStatus = function(db, p){
   var today = localDateStr();
   var wk = weekKeyOf();
   var maxAttempts = gameMaxAttemptsFor(sid);
+  var weekP = db.collection('game_scores').where('weekKey','==',wk).get(); weekP.catch(function(){});
   return db.collection('game_scores').where('date','==',today).where('studentId','==',sid).get().then(function(snap){
     var todayRows = docsToArr(snap);
     var byGame = {}; // gameKey -> { attemptsToday, todayScore }
@@ -1909,7 +2099,7 @@ api.getGameStatus = function(db, p){
         todayScore: b.todayScore
       };
     });
-    return db.collection('game_scores').where('weekKey','==',wk).get().then(function(wsnap){
+    return weekP.then(function(wsnap){
       // 종합 순위표: '이번 주 최고점 1개'가 아니라, 이번 주에 있었던 게임 종류별로 각자 최고점을 구해서 다 더한 총점 기준.
       var bestByStudentGame = {}; // studentId -> { gameKey -> {score, name} }
       // 똥피하기 전용 순위표: 이번 주 그 게임만 플레이한 점수를 전부 더한 누적점수 기준(따로 관리, 2026-09-08 추가)
@@ -2160,6 +2350,8 @@ api.getWeakTypes = function(db, p){
     if (res[1]) res[1].forEach(function(d){ var r=d.data(); if (Array.isArray(r.selfWrongQuestions)) subWrong[r.examId]=r.selfWrongQuestions; });
     var examIds = [];
     scores.forEach(function(s){ if (examIds.indexOf(s.examId)<0) examIds.push(s.examId); });
+    // 점수 기록에 차시 번호가 이미 있으므로 시험과 차시를 동시에 물어봄
+    scores.forEach(function(s){ if (s.sessionId) db.collection('sessions').doc(String(s.sessionId)).get().catch(function(){}); });
     return Promise.all(examIds.map(function(id){ return db.collection('exams').doc(String(id)).get(); })).then(function(exDocs){
       var exMap = {};
       exDocs.forEach(function(d){ if (d.exists) exMap[d.id]=d.data(); });
@@ -2249,6 +2441,7 @@ api.runAutoCompleteLocal = function(db){
 };
 
 api.getIncompleteHomeworks = function(db){
+  var classesP = db.collection('classes').get(); classesP.catch(function(){});
   return Promise.all([
     db.collection('hw_status').where('pass','in',['incomplete','partial','notsub']).get(),
     db.collection('hw_status').where('autoCompleted','==',true).get()
@@ -2278,7 +2471,7 @@ api.getIncompleteHomeworks = function(db){
       var stuMap={}; res[2].forEach(function(d){ if(d.exists) stuMap[d.id]=d.data(); });
       var classIds=[];
       Object.keys(sesMap).forEach(function(k){ var cid=String(sesMap[k].classId||''); if(cid && classIds.indexOf(cid)<0) classIds.push(cid); });
-      return Promise.all(classIds.map(function(id){ return db.collection('classes').doc(id).get(); })).then(function(classDocs){
+      return classesP.then(function(classDocs){
         var clsMap={}; classDocs.forEach(function(d){ if(d.exists) clsMap[d.id]=d.data(); });
         // 지운 학생(students 문서가 없는 사람)의 기록은 목록에 안 띄움 (2026-11-05)
         // — 기록 자체는 Firestore에 그대로 남아있고, 화면·배지 숫자에서만 빠짐
@@ -2309,6 +2502,7 @@ api.getIncompleteHomeworks = function(db){
 
 // 재시험 필요(미통과) / 미응시 시험 목록 (완료 처리 안 된 것만, 숙제관리의 getIncompleteHomeworks와 동일한 패턴)
 api.getExamAlerts = function(db){
+  var classesP = db.collection('classes').get(); classesP.catch(function(){});
   return Promise.all([
     db.collection('scores').where('pass','in',['nosub','absent']).get(),
     db.collection('scores').where('autoCompleted','==',true).get()
@@ -2337,7 +2531,7 @@ api.getExamAlerts = function(db){
       var stuMap={}; res[2].forEach(function(d){ if(d.exists) stuMap[d.id]=d.data(); });
       var classIds=[];
       Object.keys(sesMap).forEach(function(k){ var cid=String(sesMap[k].classId||''); if(cid && classIds.indexOf(cid)<0) classIds.push(cid); });
-      return Promise.all(classIds.map(function(id){ return db.collection('classes').doc(id).get(); })).then(function(classDocs){
+      return classesP.then(function(classDocs){
         var clsMap={}; classDocs.forEach(function(d){ if(d.exists) clsMap[d.id]=d.data(); });
         // 지운 학생의 기록은 목록에 안 띄움 (2026-11-05, 숙제관리와 동일)
         var items = rows.filter(function(r){ return stuMap[r.studentId]; }).map(function(r){
@@ -2394,6 +2588,7 @@ api.submitExamProof = function(db, p){
 };
 // 학생 마이페이지: 내가 재시험/보충이 필요한 시험 목록 (미통과·미응시, 해결 처리 안 된 것만)
 api.getMyExamAlerts = function(db, p){
+  var classesP = db.collection('classes').get(); classesP.catch(function(){});
   var studentId = String(p.studentId);
   return db.collection('scores').where('studentId','==',studentId).where('pass','in',['nosub','absent']).get().then(function(snap){
     var rows = docsToArr(snap).filter(function(r){ return !r.alertResolved; });
@@ -2411,7 +2606,7 @@ api.getMyExamAlerts = function(db, p){
       var sesMap={}; res[1].forEach(function(d){ if(d.exists) sesMap[d.id]=d.data(); });
       var classIds=[];
       Object.keys(sesMap).forEach(function(k){ var cid=String(sesMap[k].classId||''); if(cid && classIds.indexOf(cid)<0) classIds.push(cid); });
-      return Promise.all(classIds.map(function(id){ return db.collection('classes').doc(id).get(); })).then(function(classDocs){
+      return classesP.then(function(classDocs){
         var clsMap={}; classDocs.forEach(function(d){ if(d.exists) clsMap[d.id]=d.data(); });
         var items = rows.filter(function(r){ return examMap[r.examId]; }).map(function(r){
           var ex=examMap[r.examId]||{}, ses=sesMap[r.sessionId]||{}, cls=clsMap[String(ses.classId||'')]||{};
@@ -2432,7 +2627,8 @@ api.getMyExamAlerts = function(db, p){
 
 // 지금까지 보낸 재촉 알림 전체 이력 (완료 처리된 학생 것도 포함, 최신순)
 api.getAllHwReminders = function(db){
-  return db.collection('hw_status').get().then(function(snap){
+  // 재촉을 보낸 적 있는 기록에만 lastReminderAt이 있으므로 그것만 읽음(예전엔 숙제 기록 전체를 읽었음)
+  return db.collection('hw_status').where('lastReminderAt','>','').get().then(function(snap){
     var rows = docsToArr(snap).filter(function(r){ return r.reminderLogs && r.reminderLogs.length; });
     if (!rows.length) return { logs: [] };
     var hwIds=[], studentIds=[];
@@ -2742,10 +2938,11 @@ api.cancelBooking = function(db, p){
 // 관리 화면(클리닉 관리)에서 "오늘 예약된 학생" 목록으로 보여주기 위함 — 의무클리닉 목록과 같은 패턴
 api.getTodayClinicBookings = function(db){
   var today = localDateStr();
+  var stuP = db.collection('students').where('role','==','student').get(); stuP.catch(function(){});
   return db.collection('clinic_bookings').where('date','==',today).get().then(function(snap){
     var rows = docsToArr(snap).filter(function(r){ return r.status!=='취소' && r.status!=='cancelled'; });
     if (!rows.length) return { list: [] };
-    return db.collection('students').get().then(function(sSnap){
+    return stuP.then(function(sSnap){
       var stuMap={}; sSnap.forEach(function(d){ stuMap[d.id]=d.data(); });
       var list = rows.map(function(r){
         var s = stuMap[r.studentId]||{};
@@ -2984,11 +3181,19 @@ api.deleteWorkLog = function(db, p){
 };
 
 // 조교 로그인/로그아웃 시 자동 출퇴근 체크
+// 아직 퇴근 안 한 근무 기록 — 근무 현황 카드가 이미 실시간으로 붙잡고 있는 목록에서 골라냄(서버에 한 번 더 묻지 않아 바로 처리됨)
+function myOpenLogs(assistantId){
+  return _liveReady.then(function(ldb){ return ldb.collection('work_logs').where('assistantId','==',assistantId).get(); }).then(function(snap){
+    var docs = snap.docs.filter(function(d){ return d.data().clockOut === ''; });
+    return { empty:!docs.length, size:docs.length, docs:docs, forEach:function(f){ docs.forEach(f); } };
+  });
+}
 api.clockIn = function(db, p){
   var assistantId = String(p.id);
-  return db.collection('work_logs').where('assistantId','==',assistantId).where('clockOut','==','').get().then(function(snap){
+  var astP = db.collection('assistants').doc(assistantId).get(); astP.catch(function(){});
+  return myOpenLogs(assistantId).then(function(snap){
     if (!snap.empty) return { success:true, id:snap.docs[0].id, isNew:false }; // 이미 출근 중이면 중복 생성하지 않음
-    return db.collection('assistants').doc(assistantId).get().then(function(aDoc){
+    return astP.then(function(aDoc){
       var workTypeId = (aDoc.exists && aDoc.data().workTypeIds && aDoc.data().workTypeIds[0]) || '';
       var now = new Date();
       var id = genId('wlog');
@@ -3005,9 +3210,10 @@ api.clockIn = function(db, p){
 // 교사가 화면에서 조교를 강제로 퇴근 처리 (연락 안 되거나 깜빡하고 로그아웃 안 한 경우). clockOut과 달리 열려있는 기록을 전부(중복 출근 포함) 닫음.
 api.forceClockOut = function(db, p){
   var assistantId = String(p.id);
+  var wtP = db.collection('work_types').get(); wtP.catch(function(){});
   return db.collection('work_logs').where('assistantId','==',assistantId).where('clockOut','==','').get().then(function(snap){
     if (snap.empty) return { success:true, count:0 };
-    return db.collection('work_types').get().then(function(wtSnap){
+    return wtP.then(function(wtSnap){
       var rates={}; wtSnap.forEach(function(wt){ rates[wt.id]=Number(wt.data().hourlyRate||0); });
       var now = new Date();
       return Promise.all(snap.docs.map(function(doc){
@@ -3063,7 +3269,8 @@ api.getMyBreakStatus = function(db, p){
 };
 api.clockOut = function(db, p){
   var assistantId = String(p.id);
-  return db.collection('work_logs').where('assistantId','==',assistantId).where('clockOut','==','').get().then(function(snap){
+  var wtP = db.collection('work_types').get(); wtP.catch(function(){});
+  return myOpenLogs(assistantId).then(function(snap){
     if (snap.empty) return { success:true };
     var doc = snap.docs[0];
     var d = doc.data();
@@ -3079,7 +3286,7 @@ api.clockOut = function(db, p){
       breakLogs = breakLogs.concat([d.breakStartedAt + '~' + formatTimeLocal(now)]);
     }
     var hours = Math.max(0, (totalMin - breakMin) / 60);
-    return db.collection('work_types').get().then(function(wtSnap){
+    return wtP.then(function(wtSnap){
       var rate = 0;
       wtSnap.forEach(function(wt){ if (wt.id === d.workTypeId) rate = Number(wt.data().hourlyRate||0); });
       var cost = Math.round(hours * rate);
@@ -3218,6 +3425,7 @@ api.getMsgSendLogs = function(db, p){
 
 /* ---------- 학생 상세 (수강/클리닉/질문/성적 이력) ---------- */
 api.getStudentFullHistory = function(db, p){
+  var classesP = db.collection('classes').get(); classesP.catch(function(){});
   var sid = String(p.studentId);
   return Promise.all([
     db.collection('attendance').where('studentId','==',sid).get(),
@@ -3246,7 +3454,7 @@ api.getStudentFullHistory = function(db, p){
       var hwMap={}; res2[2].forEach(function(d){ if(d.exists) hwMap[d.id]=d.data(); });
       var classIds=[];
       Object.keys(sesMap).forEach(function(k){ var cid=String(sesMap[k].classId||''); if(cid && classIds.indexOf(cid)<0) classIds.push(cid); });
-      return Promise.all(classIds.map(function(id){ return db.collection('classes').doc(id).get(); })).then(function(classDocs){
+      return classesP.then(function(classDocs){
         var clsMap={}; classDocs.forEach(function(d){ if(d.exists) clsMap[d.id]=d.data(); });
         var attendance = attRows.map(function(r){
           var ses=sesMap[r.sessionId]||{}, cls=clsMap[String(ses.classId||'')]||{};
@@ -3335,9 +3543,11 @@ api.getSurveyResponses = function(db, p){
 };
 api.getMySurveys = function(db, p){
   var studentId = String(p.studentId||'');
+  var svP = db.collection('surveys').get(), rsP = db.collection('survey_responses').where('studentId','==',studentId).get();
+  svP.catch(function(){}); rsP.catch(function(){});
   return db.collection('students').doc(studentId).get().then(function(sdoc){
     var classId = sdoc.exists ? String(sdoc.data().classId||'') : '';
-    return db.collection('surveys').get().then(function(snap){
+    return svP.then(function(snap){
       var now = svNowIso();
       var list = docsToArr(snap).filter(function(s){
         var tc = s.targetClassIds||[];
@@ -3346,7 +3556,7 @@ api.getMySurveys = function(db, p){
         if(s.endAt && now > s.endAt) return false;
         return true;
       });
-      return db.collection('survey_responses').where('studentId','==',studentId).get().then(function(rsnap){
+      return rsP.then(function(rsnap){
         var respMap={}; rsnap.forEach(function(d){ var r=d.data(); respMap[r.surveyId]=r; });
         var items = list.map(function(s){
           var resp = respMap[s.id];
@@ -3490,7 +3700,8 @@ api.deleteStudySession = function(db, p){
 };
 
 api.getActivityLogs = function(db){
-  return db.collection('activity_logs').get().then(function(snap){
+  // 기록이 계속 쌓이는 컬렉션이라 최근 300건만 읽음(전체를 읽으면 하루 읽기 한도를 크게 잡아먹음)
+  return db.collection('activity_logs').orderBy('createdAt','desc').limit(300).get().then(function(snap){
     var list = docsToArr(snap);
     list.sort(function(a,b){ return (b.createdAt||'') < (a.createdAt||'') ? -1 : 1; });
     return { items: list.slice(0,300) };
@@ -3568,7 +3779,7 @@ function notifyTeacherProofUpload(kind, studentName, itemName, count){
 window.mkClockIn = function(session){
   return _dbReady.then(function(db){ return api.clockIn(db, { id:session.id, name:session.name }); })
     .then(function(r){ if (r && r.isNew) notifyTeacherAssistantEvent('in', session.name); return r; })
-    .catch(function(err){ console.error('[mkClockIn] 자동 출근 기록 실패:', err); });
+    .catch(function(err){ saveFailed('clockIn'); console.error('[mkClockIn] 출근 기록 실패:', err); });
 };
 window.mkClockOut = function(session){
   if (!session || session.role !== 'assistant') return Promise.resolve();
@@ -3580,6 +3791,63 @@ window.mkClockOut = function(session){
 window.mkIsMobile = function(){
   return /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile|BlackBerry|Windows Phone/i.test(navigator.userAgent || '');
 };
+
+/* ---------- 누르면 바로 반응 (2026-12-26) ---------- */
+var _lastTap = 0;
+['pointerdown','keydown','change'].forEach(function(t){ document.addEventListener(t, function(){ _lastTap = Date.now(); }, { capture:true, passive:true }); });
+document.addEventListener('touchstart', function(){}, { passive:true }); // 아이폰에서 :active가 먹게 함
+(function(){
+  var st = document.createElement('style');
+  st.textContent = 'button,a,[onclick],label,select{touch-action:manipulation}button:active:not(:disabled),a:active{opacity:.6}'
+    +'#mk-busy{position:fixed;top:0;left:0;height:3px;width:100%;z-index:2147483647;pointer-events:none;background:linear-gradient(90deg,transparent,#3b6cf7,transparent);background-size:40% 100%;background-repeat:no-repeat;animation:mkbusy .9s linear infinite;display:none}'
+    +'@keyframes mkbusy{from{background-position:-60% 0}to{background-position:160% 0}}'
+    +'#mk-toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:#1e293b;color:#fff;font-size:14px;font-weight:700;padding:11px 18px;border-radius:12px;max-width:88vw;text-align:center;line-height:1.45;display:none}'
+    +'@media print{#mk-busy,#mk-toast{display:none!important}}';
+  (document.head || document.documentElement).appendChild(st);
+})();
+function uiBox(id){ var e = document.getElementById(id); if (!e && document.body) { e = document.createElement('div'); e.id = id; document.body.appendChild(e); } return e; }
+var _toastT = 0, _busyN = 0;
+function mkToast(msg, ms){
+  var e = uiBox('mk-toast'); if (!e) return;
+  clearTimeout(_toastT); e.textContent = msg||''; e.style.display = msg ? 'block' : 'none';
+  if (msg && ms) _toastT = setTimeout(function(){ e.style.display = 'none'; }, ms);
+}
+window.mkToast = mkToast;
+// 사람이 누른 직후의 요청이 0.12초 넘게 걸리면 화면 맨 위에 파란 진행 줄 표시(자동 새로고침에는 안 뜸)
+function withBusy(p){
+  if (Date.now()-_lastTap > 1500) return p;
+  var shown = false, t = setTimeout(function(){ shown = true; _busyN++; var e = uiBox('mk-busy'); if (e) e.style.display = 'block'; }, 120);
+  var end = function(){ clearTimeout(t); if (shown) { _busyN--; if (_busyN <= 0) { _busyN = 0; var e = uiBox('mk-busy'); if (e) e.style.display = 'none'; } } };
+  p.then(end, end);
+  return p;
+}
+// 카톡 발송·파일 올리기·AI는 구글/카카오 서버가 1초 이상 걸려서, 누른 즉시 "하는 중"을 보여줌
+var SLOW_LABEL = { sendAlimtalk:'📨 알림톡 보내는 중…', uploadFile:'⬆ 파일 올리는 중…', aiReadAnswerKey:'🤖 정답을 읽는 중…', aiClassifyExam:'🤖 유형을 읽는 중…' };
+var _sameNow = {}; // 같은 내용의 저장·발송이 이미 가는 중이면 한 번 더 보내지 않음(두 번 누름 → 중복 등록·중복 유료 발송 방지)
+function once(key, start){
+  if (_sameNow[key]) return _sameNow[key];
+  var p = _sameNow[key] = start();
+  var end = function(){ delete _sameNow[key]; };
+  p.then(end, end);
+  return p;
+}
+function runApi(action, params, key){
+  if (isReadAction(action)) return withBusy(_liveReady.then(function(ldb){ return api[action](ldb, params); }).then(fakeResponse).catch(function(err){ return failResponse(action, err); }));
+  if (action === 'changeStudentId') mkToast('번호를 바꾸고 기록을 옮기는 중이에요. 창을 닫지 마세요…', 60000);
+  return withBusy(once(key, function(){
+    return _dbReady.then(function(db){ return api[action](db, params); }).then(function(result){
+      if (action === 'changeStudentId') mkToast('');
+      if (result && result.success === false && !result.msg && action !== 'login') saveFailed();
+      return fakeResponse(result);
+    }).catch(function(err){ saveFailed(action); return failResponse(action, err); });
+  }));
+}
+// 저장이 거부됐는데 화면이 아무 말도 안 하고 넘어가는 것을 막음(누른 직후의 저장에만)
+function saveFailed(a){ if (/^get/.test(a||'')) return; if (Date.now()-_lastTap < 8000) mkToast('⚠️ 저장되지 않았어요. 인터넷을 확인하고 다시 눌러주세요.', 4500); }
+function failResponse(action, err){
+  console.error('[firebase-api] ' + action + ' 오류:', err);
+  return fakeResponse({ success:false, msg:(err&&err.message)||String(err), error:String(err) });
+}
 
 /* ---------- fetch 가로채기 ---------- */
 var _origFetch = window.fetch.bind(window);
@@ -3621,33 +3889,22 @@ window.fetch = function(url, opts){
           bodyObj.appToken = APP_SHARED_TOKEN;
           opts = Object.assign({}, opts, { body: JSON.stringify(bodyObj) });
         }
-        return _origFetch(url, opts);
+        var label = SLOW_LABEL[postAction];
+        if (label) mkToast(label, 90000);
+        // 응답 본문은 한 번만 읽을 수 있어서, 같이 기다리는 쪽마다 복사본을 줌
+        return withBusy(once('gs|'+opts.body, function(){
+          var p = _origFetch(url, opts), hide = function(){ if (label) { var e = document.getElementById('mk-toast'); if (e && e.textContent === label) mkToast(''); } };
+          p.then(hide, hide);
+          return p;
+        })).then(function(res){ return res.clone(); });
       }
       // 나머지 POST(submitQuestion, submitAnswer 등)는 Firestore로 처리
-      if (api[postAction]) {
-        return _dbReady.then(function(db){
-          return api[postAction](db, bodyObj);
-        }).then(function(result){
-          return fakeResponse(result);
-        }).catch(function(err){
-          console.error('[firebase-api] POST ' + postAction + ' 오류:', err);
-          return fakeResponse({ success:false, msg:(err&&err.message)||String(err), error:String(err) });
-        });
-      }
+      if (api[postAction]) return runApi(postAction, bodyObj, postAction+'|'+bodyStr);
       return _origFetch(url, opts);
     }
     var params = parseParams(url);
     var action = params.action || '';
-    if (api[action]) {
-      return _dbReady.then(function(db){
-        return api[action](db, params);
-      }).then(function(result){
-        return fakeResponse(result);
-      }).catch(function(err){
-        console.error('[firebase-api] ' + action + ' 오류:', err);
-        return fakeResponse({ success:false, msg:(err&&err.message)||String(err), error:String(err) });
-      });
-    }
+    if (api[action]) return runApi(action, params, url);
     console.warn('[firebase-api] 미구현 액션: ' + action + ' → Apps Script로 전달');
     return _origFetch(url, opts);
   }
