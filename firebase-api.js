@@ -1492,6 +1492,7 @@ window.mkWrongStatus = wrongStatus;
 // 반 학생들이 지금까지 틀린 일일테스트 문제 전부 (내신 오답집용). 안 본 시험은 "틀린 것"이 아니므로 뺌
 api.getWrongBank = function(db, p){
   var from=String(p.from||''), to=String(p.to||'9999');
+  var byTaken=String(p.byTaken||'')==='1'; // 한 주 모음은 수업 날짜가 아니라 학생이 실제로 시험 본 날로 셈(늦게 본 학생이 빠지지 않게)
   return db.collection('students').where('classId','==',String(p.classId)).get().then(function(sn){
     var stu=docsToArr(sn).filter(function(s){ return s.role==='student' && s.active!==false; });
     return Promise.all(stu.map(function(t){
@@ -1506,18 +1507,19 @@ api.getWrongBank = function(db, p){
         return Promise.all(Object.keys(sid).map(function(id){ return db.collection('sessions').doc(id).get(); })).then(function(ss){
           var sd={}; ss.forEach(function(d){ if (d.exists) sd[d.id]=dashDate(d.data().date); });
           return { students: rows.map(function(r){
-            var items=[], none=0;
+            var items=[], none=0, absent=0;
             r.sc.forEach(function(s){
               var e=ex[s.examId]; if (!e) return; var date=sd[e.sessionId]||'';
-              if (date<from || date>to) return;
-              var st=wrongStatus(s, r.sb[s.examId], date); if (st.full) return;
+              var st=wrongStatus(s, r.sb[s.examId], date), day=byTaken?st.date:date;
+              if (day<from || day>to) return;
+              if (st.full) { absent++; return; }
               st.wrong.forEach(function(q){
                 if (!(Number(e.setO||0)+Number(e.setA||0)+Number(e.setB||0))) none++;
-                items.push({ examId:String(s.examId), examName:e.name||'시험', date:date, q:q, type:(e.questionCategories||[])[q-1]||'', setO:Number(e.setO||0), setA:Number(e.setA||0), setB:Number(e.setB||0) });
+                items.push({ examId:String(s.examId), examName:e.name||'시험', date:day, q:q, type:(e.questionCategories||[])[q-1]||'', setO:Number(e.setO||0), setA:Number(e.setA||0), setB:Number(e.setB||0) });
               });
             });
             items.sort(function(a,b){ return a.type.localeCompare(b.type,'ko') || (a.date<b.date?-1:a.date>b.date?1:a.q-b.q); });
-            return { studentId:r.t._docId, name:r.t.name||'', items:items, noFile:none };
+            return { studentId:r.t._docId, name:r.t.name||'', items:items, noFile:none, absent:absent };
           }).sort(function(a,b){ return a.name.localeCompare(b.name,'ko'); }) };
         });
       });
