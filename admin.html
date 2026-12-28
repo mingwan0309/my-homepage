@@ -7,7 +7,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=77"></script>
+<script src="firebase-api.js?v=78"></script>
+<script src="wrong-sheet.js?v=1"></script>
 <script src="mathterm-game.js?v=2"></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
@@ -316,6 +317,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div class="nav-group-body">
           <div class="nav-item" onclick="showPage('signals',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🚨</span> 신호판 <span id="signal-nav-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
           <div class="nav-item" onclick="showPage('study',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📚</span> 공부모드 현황</div>
+          <div class="nav-item" onclick="showPage('wrongsheet',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🖨</span> 오답 시험지</div>
           <div class="nav-item" onclick="showPage('hwmanage',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📝</span> 숙제/테스트 관리 <span id="hw-nav-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
         </div>
       </div>
@@ -390,6 +392,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div class="nav-group-body">
           <div class="nav-item" onclick="showPage('signals',this)"><span class="ni">🚨</span> 신호판 <span id="signal-nav-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
           <div class="nav-item" onclick="showPage('study',this)"><span class="ni">📚</span> 공부모드 현황</div>
+          <div class="nav-item" onclick="showPage('wrongsheet',this)"><span class="ni">🖨</span> 오답 시험지</div>
           <div class="nav-item" onclick="showPage('hwmanage',this)"><span class="ni">📝</span> 숙제/테스트 관리 <span id="hw-nav-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
         </div>
       </div>
@@ -489,6 +492,41 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
       <div id="sty-list" style="margin-bottom:22px;"></div>
       <div style="font-size:15px;font-weight:800;color:#1e293b;margin-bottom:8px;">🏆 이 주 집중 시간 순위 <span id="sty-week-label" style="font-size:12px;color:#94a3b8;font-weight:600;"></span></div>
       <div style="overflow-x:auto;"><table class="sty-tbl"><thead><tr><th>순위</th><th>이름</th><th>집중 시간</th><th>공부 횟수</th><th>나간 횟수</th></tr></thead><tbody id="sty-week"></tbody></table></div>
+    </div>
+
+    <!-- 오답 시험지 (2026-12-27) — 2주 뒤 변형 2차 + 내신 오답집. 변형 PDF 올리기는 반별 시험 화면(session.html)에 있음 -->
+    <div id="page-wrongsheet" class="page">
+      <style>
+        #page-wrongsheet .wsh-in{min-height:44px;border:1.5px solid #e2e8f0;border-radius:9px;font-size:16px;padding:0 10px;box-sizing:border-box;background:#fff;}
+        #page-wrongsheet .wsh-row{display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 0;border-top:1px solid #f1f5f9;font-size:14px;cursor:pointer;flex-wrap:wrap;}
+        #page-wrongsheet .wsh-row input{width:20px;height:20px;flex-shrink:0;}
+        #page-wrongsheet .wsh-go{width:100%;min-height:48px;margin-top:12px;background:#1d4ed8;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:800;cursor:pointer;}
+        #page-wrongsheet .wsh-go:disabled{background:#94a3b8;}
+        #page-wrongsheet .wsh-sub{font-size:13px;color:#64748b;}
+        @media(max-width:768px){#page-wrongsheet .card{padding:16px 14px;}#page-wrongsheet .wsh-f{flex:1 1 100%;width:100%;}}
+      </style>
+      <div class="page-header"><div class="page-title">오답 시험지</div></div>
+      <div class="card">
+        <div style="font-size:16px;font-weight:800;margin-bottom:4px;">📅 2주 된 시험 — 변형 2차 숙제</div>
+        <div class="wsh-sub" style="margin-bottom:10px;">학생이 시험 본 날부터 2주 되는 주에 떠요. 시험 기록이 없는 학생은 전 문항이 나가요.</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <button onclick="wshWeek(-1)" class="wsh-in" style="cursor:pointer;">◀</button>
+          <div id="wsh-week" style="flex:1;text-align:center;font-weight:800;font-size:14px;"></div>
+          <button onclick="wshWeek(1)" class="wsh-in" style="cursor:pointer;">▶</button>
+        </div>
+        <div id="wsh-due"></div>
+      </div>
+      <div class="card">
+        <div style="font-size:16px;font-weight:800;margin-bottom:4px;">📚 내신 오답집</div>
+        <div class="wsh-sub" style="margin-bottom:10px;">그동안 일일테스트에서 틀린 문제를 유형별로 모아 한 권으로 뽑아요.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select id="wsh-class" class="wsh-in wsh-f" onchange="wshLoadBank()"><option value="">— 반 선택 —</option></select>
+          <input id="wsh-from" type="date" class="wsh-in" style="flex:1;min-width:130px;" onchange="wshLoadBank()"><span>~</span>
+          <input id="wsh-to" type="date" class="wsh-in" style="flex:1;min-width:130px;" onchange="wshLoadBank()">
+          <select id="wsh-set" class="wsh-in wsh-f"><option value="O">원본 (틀린 그 문제)</option><option value="A">변형 1차</option><option value="B">변형 2차</option></select>
+        </div>
+        <div id="wsh-bank" style="margin-top:10px;"></div>
+      </div>
     </div>
 
     <div id="page-signals" class="page">
@@ -1716,7 +1754,7 @@ window.addEventListener('DOMContentLoaded',function(){
     document.getElementById('dashboard').style.display='flex';
     document.getElementById('sb-user').textContent=s.name||s.id;
     var hash = location.hash.replace('#','');
-    var validPages = ['classes','signals','study','students','quiz','clinic','mclinic','hwmanage','activitylog','notice','survey','qna','chat','videos','textbookvideos','assistants','pwchange','reviewmanage','problemtypes','astguide','astcheck','asttask','gamerank','calendar','classpopup','homepopup'];
+    var validPages = ['classes','signals','wrongsheet','study','students','quiz','clinic','mclinic','hwmanage','activitylog','notice','survey','qna','chat','videos','textbookvideos','assistants','pwchange','reviewmanage','problemtypes','astguide','astcheck','asttask','gamerank','calendar','classpopup','homepopup'];
     if(hash && validPages.includes(hash)) { showPage(hash); }
     else { loadClasses(); }
     initChatPage();
@@ -1750,6 +1788,7 @@ function showPage(page,el){
   if(page==='classes') loadClasses();
   if(page==='signals') loadSignalBoard();
   if(page==='study') initStudyPage();
+  if(page==='wrongsheet') wshInit();
   if(page==='students') loadStu();
   if(page==='calendar') loadSchedule();
   if(page==='classpopup') loadClassPopups();
@@ -1954,6 +1993,81 @@ function classTab(t,el){
   loadClasses();
 }
 // ── 신호판 (연속 결석 + 과제 미제출 자동 감지) ──
+// ── 오답 시험지 (2026-12-27) — wsh* 접두사, PDF는 wrong-sheet.js ──
+var wshOff=0, wshDue=[], wshBank=[], wshSeq=0;
+function wshDate(off){ var d=new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()+off); return d.toLocaleDateString('sv-SE'); }
+function wshShort(d){ var p=String(d||'').split('-'); return p.length>2?Number(p[1])+'/'+Number(p[2]):''; }
+async function wshInit(){
+  wshWeek(0);
+  var sel=document.getElementById('wsh-class'), keep=sel.value;
+  var r=await fetch(SU+'?action=getClasses').then(function(r){return r.json();});
+  sel.innerHTML='<option value="">— 반 선택 —</option>'+(r.classes||[]).map(function(c){ return '<option value="'+escHtml(c.id)+'">'+escHtml(c.name)+'</option>'; }).join('');
+  sel.value=keep;
+}
+async function wshWeek(step){
+  wshOff+=step; var seq=++wshSeq;
+  // 일요일~토요일 한 주 (일요일 보고 카톡과 같은 범위)
+  var base=-new Date().getDay()+wshOff*7, from=wshDate(base), to=wshDate(base+6), el=document.getElementById('wsh-due');
+  document.getElementById('wsh-week').textContent=wshShort(from)+' ~ '+wshShort(to)+(wshOff===0?' (이번 주)':'');
+  el.innerHTML='<div class="wsh-sub">불러오는 중...</div>';
+  var r=await fetch(SU+'?action=getReviewDue&from='+from+'&to='+to).then(function(r){return r.json();});
+  if(seq!==wshSeq) return;
+  if(!r.items){ el.innerHTML='<div style="color:#dc2626;font-size:14px;">불러오지 못했어요. '+escHtml(r.msg||'')+'</div>'; return; }
+  wshDue=r.items;
+  if(!wshDue.length){ el.innerHTML='<div class="wsh-sub" style="padding:14px 0;">이 주에 뽑을 학생이 없어요.</div>'; return; }
+  el.innerHTML=wshDue.map(function(x,i){
+    var no=!x.setB;
+    return '<label class="wsh-row"><input type="checkbox" class="wsh-due-chk" data-i="'+i+'" '+(no?'disabled':'checked')+'><b>'+escHtml(x.name)+'</b><span class="wsh-sub">'+escHtml(x.className)+'</span>'
+      +'<span style="font-size:13px;">'+escHtml(x.examName)+' ('+wshShort(x.takenDate)+') · '+(x.full?'<b style="color:#b45309;">기록 없음 → 전 문항</b>':'틀린 번호 '+x.wrong.join(', '))+(no?' <b style="color:#dc2626;">변형 2차를 아직 안 올렸어요</b>':'')+'</span></label>';
+  }).join('')+'<button class="wsh-go" onclick="wshPrintDue(this)">🖨 선택한 학생 시험지 만들기</button>';
+}
+async function wshMake(btn,sheets,file){
+  if(!sheets.length){ alert('학생을 한 명 이상 골라주세요.'); return; }
+  var label=btn.textContent; btn.disabled=true;
+  try{ mkWS.clearCache(); mkWS.showResult(await mkWS.buildPdf(sheets,{onStep:function(t){ btn.textContent=t; }}), file); }
+  catch(e){ alert('만들지 못했어요.\n'+(e.message||e)); }
+  btn.disabled=false; btn.textContent=label;
+}
+function wshPrintDue(btn){
+  var by={}, order=[];
+  document.querySelectorAll('.wsh-due-chk:checked').forEach(function(c){
+    var x=wshDue[Number(c.dataset.i)], g=by[x.studentId]; if(!g){ g=by[x.studentId]=[]; order.push(g); } g.push(x);
+  });
+  wshMake(btn, order.map(function(g){
+    var one=g.length===1, n=0, items=[];
+    g.forEach(function(x){
+      var qs=x.wrong; if(x.full){ qs=[]; for(var q=1;q<=x.setB;q++) qs.push(q); }
+      qs.forEach(function(q){ items.push({examId:x.examId,set:'B',q:q,label:one?q:++n,caption:one?'':x.examName+' '+wshShort(x.takenDate)+' · '+q+'번'}); });
+    });
+    return { name:g[0].name, title:'2주 전 틀린 문제 다시 풀기', sub:g[0].className+' · '+(one?g[0].examName+' · ':'')+items.length+'문제', items:items };
+  }), '2주복습_변형2차.pdf');
+}
+async function wshLoadBank(){
+  var cid=document.getElementById('wsh-class').value, el=document.getElementById('wsh-bank'); if(!cid){ el.innerHTML=''; return; }
+  el.innerHTML='<div class="wsh-sub">불러오는 중...</div>';
+  var r=await fetch(SU+'?action=getWrongBank&classId='+encodeURIComponent(cid)+'&from='+document.getElementById('wsh-from').value+'&to='+(document.getElementById('wsh-to').value||'9999')).then(function(r){return r.json();});
+  if(document.getElementById('wsh-class').value!==cid) return;
+  if(!r.students){ el.innerHTML='<div style="color:#dc2626;font-size:14px;">불러오지 못했어요. '+escHtml(r.msg||'')+'</div>'; return; }
+  wshBank=r.students;
+  if(!wshBank.length){ el.innerHTML='<div class="wsh-sub">이 반에 학생이 없어요.</div>'; return; }
+  el.innerHTML=wshBank.map(function(s,i){
+    var t={}; s.items.forEach(function(x){ var k=x.type||'유형 없음'; t[k]=(t[k]||0)+1; });
+    var top=Object.keys(t).sort(function(a,b){return t[b]-t[a];});
+    return '<div style="border-top:1px solid #f1f5f9;"><label class="wsh-row" style="border:none;"><input type="checkbox" class="wsh-bank-chk" data-i="'+i+'" '+(s.items.length?'checked':'disabled')+'><b>'+escHtml(s.name)+'</b><span style="font-size:13px;">틀린 문제 '+s.items.length+'개</span>'
+      +(s.noFile?'<span style="font-size:12px;color:#b45309;">'+s.noFile+'개는 시험지 파일이 없어요</span>':'')+'</label>'
+      +(top.length?'<details style="margin:0 0 8px 30px;font-size:13px;color:#475569;"><summary style="cursor:pointer;min-height:32px;">유형별로 보기</summary>'+top.map(function(k){ return '<div style="padding:3px 0;">'+escHtml(k)+' <b>'+t[k]+'개</b></div>'; }).join('')+'</details>':'')+'</div>';
+  }).join('')+'<button class="wsh-go" onclick="wshPrintBank(this)">🖨 선택한 학생 오답집 만들기</button><div class="wsh-sub" style="margin-top:8px;">시험지 파일이 없는 옛 시험은 그 시험 화면에서 "원본 시험지" PDF를 올리면 여기에도 들어와요.</div>';
+}
+function wshPrintBank(btn){
+  var set=document.getElementById('wsh-set').value, cls=document.getElementById('wsh-class').selectedOptions[0].textContent;
+  wshMake(btn, Array.from(document.querySelectorAll('.wsh-bank-chk:checked')).map(function(c){
+    var s=wshBank[Number(c.dataset.i)], n=0;
+    // 이 세트 PDF를 안 올린 시험의 문제는 뺌
+    var items=s.items.filter(function(x){ return x['set'+set]>=x.q; }).map(function(x){ return {examId:x.examId,set:set,q:x.q,label:++n,caption:wshShort(x.date)+' '+x.examName+' '+x.q+'번'+(x.type?' · '+x.type:'')}; });
+    return { name:s.name, title:'내신 대비 오답집', sub:cls+' · '+items.length+'문제 · '+mkWS.SET_NAME[set], items:items };
+  }), '내신오답집_'+cls+'.pdf');
+}
+
 var signalList=[], signalClassMap={};
 /* ===== 공부모드 현황 (2026-11-20) — 접두사 sty* (admin.html 전역 이름 충돌 방지) ===== */
 var styTimer=null, styClassMap=null, styItems=[];
