@@ -2396,6 +2396,55 @@ api.getWeakTypes = function(db, p){
   });
 };
 
+/* 맞춤 테스트(2026-12-28) — 반 하나의 학생별 틀린 유형을 한 번에 모음(교사 화면 전용).
+   학생마다 getWeakTypes를 부르면 채점 기록 전체를 학생 수만큼 읽게 되므로, 기간 안의 그 반 시험만 골라 읽음. */
+api.getClassWeakTypes = function(db, p){
+  var cid = String(p.classId||''), from = String(p.from||''), kind = String(p.kind||'');
+  if (!cid) return Promise.resolve({ success:false, msg:'반을 골라주세요.' });
+  function byIds(col, field, ids){
+    var jobs = [];
+    for (var i=0; i<ids.length; i+=30) jobs.push(db.collection(col).where(field,'in',ids.slice(i,i+30)).get());
+    return Promise.all(jobs).then(function(a){ return a.reduce(function(o,s){ return o.concat(docsToArr(s)); }, []); });
+  }
+  return Promise.all([ db.collection('sessions').where('classId','==',cid).get(), api.getStudents(db) ]).then(function(r){
+    var ses = {}, stu = {};
+    docsToArr(r[0]).forEach(function(s){ if (!from || (s.date||'') >= from) ses[s._docId] = s; }); // 지운 차시의 채점 기록도 약점에는 포함
+    var students = r[1].students.filter(function(s){ return s.classId===cid && s.active; });
+    students.forEach(function(s){ stu[s.id] = { id:s.id, name:s.name, graded:0, types:{} }; });
+    return byIds('exams','sessionId',Object.keys(ses)).then(function(exams){
+      var ex = {};
+      exams.forEach(function(e){
+        if (kind && (e.examType==='mock' ? 'mock' : 'daily') !== kind) return;
+        if (Array.isArray(e.questionCategories) && e.questionCategories.some(Boolean)) ex[e._docId] = e;
+      });
+      return byIds('scores','examId',Object.keys(ex)).then(function(scores){
+        scores.forEach(function(s){
+          var me = stu[s.studentId], e = ex[s.examId];
+          if (!me || s.pass==='absent' || !Array.isArray(s.wrongQuestions)) return;
+          me.graded++;
+          var date = (ses[e.sessionId]||{}).date||'';
+          e.questionCategories.forEach(function(c, i){
+            if (!c) return;
+            var t = me.types[c] || (me.types[c] = { name:c, total:0, wrong:0, last:'', where:[] });
+            t.total++;
+            if (s.wrongQuestions.indexOf(i+1) < 0) return;
+            t.wrong++;
+            if (date > t.last) t.last = date;
+            t.where.push({ date:date, exam:e.name||'시험', q:i+1 });
+          });
+        });
+        return { success:true, exams:Object.keys(ex).length, students:students.map(function(s){
+          var me = stu[s.id];
+          me.types = Object.keys(me.types).map(function(k){ return me.types[k]; }).filter(function(t){ return t.wrong; })
+            .sort(function(a,b){ return b.wrong-a.wrong || (a.last<b.last?1:a.last>b.last?-1:0) || b.wrong/b.total-a.wrong/a.total; });
+          me.types.forEach(function(t){ t.where.sort(function(a,b){ return a.date<b.date?1:a.date>b.date?-1:a.q-b.q; }); });
+          return me;
+        }).sort(function(a,b){ return a.name.localeCompare(b.name,'ko'); }) };
+      });
+    });
+  });
+};
+
 /* ── 증빙 자동완료를 브라우저에서도 실행 (2026-11-23 추가) ──
    원래는 Apps Script 5분 트리거만 하던 일인데, Apps Script 쪽 Firestore 호출이
    할당량(429)으로 통째로 막히면 자동완료가 영영 안 되는 사고가 반복됨.

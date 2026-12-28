@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=77"></script>
+<script src="firebase-api.js?v=78"></script>
 <script src="mathterm-game.js?v=2"></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
@@ -259,6 +259,24 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
 /* 공부모드 현황 (2026-11-20) */
 .sty-sum{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
 .sty-sum div{flex:1;min-width:100px;border-radius:12px;padding:12px;text-align:center;}
+.cst-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
+.cst-bar select,.cst-bar button,.cst-copy{min-height:44px;padding:0 12px;border:1.5px solid #e2e8f0;border-radius:10px;background:#fff;font-size:14px;font-weight:700;color:#334155;font-family:inherit;cursor:pointer;}
+.cst-bar button.on{background:#3b6cf7;border-color:#3b6cf7;color:#fff;}
+#cst-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px;align-items:start;}
+.cst-card{background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:14px;min-width:0;}
+.cst-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+.cst-head b{font-size:16px;color:#1e293b;}
+.cst-head span{font-size:13px;color:#64748b;flex:1;}
+.cst-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;}
+.cst-row.off .cst-nm{color:#94a3b8;}
+.cst-nm{flex:1;min-width:0;font-size:14px;font-weight:700;color:#1e293b;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere;}
+.cst-nm small{display:block;font-size:12px;font-weight:500;color:#64748b;}
+.cst-num{display:flex;align-items:center;gap:4px;flex-shrink:0;}
+.cst-num button{width:40px;height:40px;border:1.5px solid #e2e8f0;border-radius:9px;background:#f8fafc;font-size:18px;font-weight:800;color:#334155;cursor:pointer;}
+.cst-num b{width:26px;text-align:center;font-size:16px;}
+.cst-more{width:100%;min-height:40px;border:none;background:none;color:#3b6cf7;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;}
+.cst-full{grid-column:1/-1;color:#64748b;font-size:14px;line-height:1.7;}
+@media (max-width:768px){ #cst-list{grid-template-columns:minmax(0,1fr);} .cst-bar select,.cst-bar button{flex:1 1 45%;min-width:0;} .cst-bar select{font-size:16px;} .cst-num button{width:44px;height:44px;} }
 .sty-sum b{display:block;font-size:22px;font-weight:800;}
 .sty-sum span{font-size:12px;font-weight:700;}
 .sty-card{background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:10px;}
@@ -315,6 +333,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div class="nav-item nav-group-head" onclick="toggleNavGroup(this)"><span class="ni">📝</span> 관리 <span class="nav-group-arrow">▾</span></div>
         <div class="nav-group-body">
           <div class="nav-item" onclick="showPage('signals',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🚨</span> 신호판 <span id="signal-nav-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
+          <div class="nav-item" onclick="showPage('custest',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🎯</span> 맞춤 테스트 만들기</div>
           <div class="nav-item" onclick="showPage('study',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📚</span> 공부모드 현황</div>
           <div class="nav-item" onclick="showPage('hwmanage',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📝</span> 숙제/테스트 관리 <span id="hw-nav-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
         </div>
@@ -389,6 +408,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div class="nav-item nav-group-head" onclick="toggleNavGroup(this)"><span class="ni">📝</span> 관리 <span class="nav-group-arrow">▾</span></div>
         <div class="nav-group-body">
           <div class="nav-item" onclick="showPage('signals',this)"><span class="ni">🚨</span> 신호판 <span id="signal-nav-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
+          <div class="nav-item" onclick="showPage('custest',this)"><span class="ni">🎯</span> 맞춤 테스트 만들기</div>
           <div class="nav-item" onclick="showPage('study',this)"><span class="ni">📚</span> 공부모드 현황</div>
           <div class="nav-item" onclick="showPage('hwmanage',this)"><span class="ni">📝</span> 숙제/테스트 관리 <span id="hw-nav-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
         </div>
@@ -468,6 +488,25 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
           <tbody id="class-tbody"></tbody>
         </table>
       </div>
+    </div>
+
+    <!-- 맞춤 테스트 (2026-12-28, 교사 전용) — 학생별 틀린 유형으로 일일테스트 구성 -->
+    <div id="page-custest" class="page">
+      <div class="page-header"><div class="page-title">🎯 맞춤 테스트 만들기</div></div>
+      <p style="font-size:13px;color:#64748b;margin:-10px 0 14px;line-height:1.6;">반을 고르면 학생마다 많이 틀린 유형으로 일일테스트 구성을 짜줘요. 문제 수는 −/+로 고치고, 복사하거나 인쇄해서 문제를 뽑을 때 보세요.</p>
+      <div class="cst-bar">
+        <select id="cst-class" onchange="cstLoad()"><option value="">— 반 선택 —</option></select>
+        <select id="cst-days" onchange="cstLoad()"><option value="14">최근 2주</option><option value="30" selected>최근 한 달</option><option value="90">최근 3개월</option><option value="0">전체 기간</option></select>
+        <select id="cst-kind" onchange="cstLoad()"><option value="">일일 + 모의고사</option><option value="daily">일일테스트만</option><option value="mock">모의고사만</option></select>
+        <select id="cst-n" onchange="cstPlanAll();cstRender()"><option value="5">학생당 5문제</option><option value="10" selected>학생당 10문제</option><option value="15">학생당 15문제</option><option value="20">학생당 20문제</option></select>
+      </div>
+      <div class="cst-bar" id="cst-tools" style="display:none;">
+        <button id="cst-v-stu" onclick="cstView('stu')">👤 학생별로 보기</button>
+        <button id="cst-v-type" onclick="cstView('type')">🏷 유형별로 보기</button>
+        <button onclick="cstCopy(-1,this)">📋 전체 복사</button>
+        <button onclick="cstPrint()">🖨 인쇄</button>
+      </div>
+      <div id="cst-list"><div style="color:#94a3b8;font-size:13px;">위에서 반을 골라주세요.</div></div>
     </div>
 
     <!-- 신호판 -->
@@ -1750,6 +1789,7 @@ function showPage(page,el){
   if(page==='classes') loadClasses();
   if(page==='signals') loadSignalBoard();
   if(page==='study') initStudyPage();
+  if(page==='custest') cstInit();
   if(page==='students') loadStu();
   if(page==='calendar') loadSchedule();
   if(page==='classpopup') loadClassPopups();
@@ -7420,6 +7460,109 @@ document.addEventListener('DOMContentLoaded', function(){
   [0,120,400,1000,2000,4000].forEach(function(ms){ setTimeout(clearAutofilledSearch, ms); });
 });
 
+
+/* ===== 맞춤 테스트 만들기 (2026-12-28, 교사 전용) — 이름은 전부 cst* ===== */
+var cstData=null, cstMode='stu', cstOpen={}, cstSeq=0;
+async function cstInit(){
+  var sel=document.getElementById('cst-class'), cur=sel.value;
+  try{
+    var r=await fetch(SU+'?action=getClasses').then(function(x){return x.json();});
+    sel.innerHTML='<option value="">— 반 선택 —</option>'+(r.classes||[]).map(function(c){return '<option value="'+escHtml(c.id)+'">'+escHtml(c.name)+'</option>';}).join('');
+    sel.value=cur;
+  }catch(e){}
+  if(sel.value) cstLoad();
+}
+function cstVal(id){ return document.getElementById(id).value; }
+async function cstLoad(){
+  var list=document.getElementById('cst-list'), tools=document.getElementById('cst-tools'), seq=++cstSeq;
+  cstData=null; cstOpen={}; tools.style.display='none';
+  if(!cstVal('cst-class')){ list.innerHTML='<div class="cst-full">위에서 반을 골라주세요.</div>'; return; }
+  list.innerHTML='<div class="cst-full">불러오는 중...</div>';
+  var from='', days=Number(cstVal('cst-days'));
+  if(days){ var d=new Date(Date.now()-days*86400000); from=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  var r;
+  try{ r=await fetch(SU+'?action=getClassWeakTypes&classId='+encodeURIComponent(cstVal('cst-class'))+'&from='+from+'&kind='+cstVal('cst-kind')).then(function(x){return x.json();}); }
+  catch(e){ r={msg:e.message}; }
+  if(seq!==cstSeq) return; // 그 사이 다른 반을 골랐으면 버림
+  if(!r||!r.success){ list.innerHTML='<div class="cst-full">⚠ 불러오지 못했어요 · '+escHtml((r&&r.msg)||'')+'</div>'; return; }
+  cstData=r; cstPlanAll(); cstRender();
+}
+// 문제 나누기: 많이 틀린 유형 최대 5개에 1문제씩 준 뒤, 나머지는 틀린 개수에 비례해서 더 줌
+function cstPlanAll(){
+  if(!cstData) return;
+  var n=Number(cstVal('cst-n'));
+  cstData.students.forEach(function(s){
+    s.types.forEach(function(t,i){ t.n=i<Math.min(5,n)?1:0; });
+    var use=s.types.filter(function(t){return t.n;});
+    for(var left=n-use.length; use.length&&left>0; left--)
+      use.reduce(function(a,b){ return b.wrong/b.n>a.wrong/a.n?b:a; }).n++;
+  });
+}
+function cstSum(s){ return s.types.reduce(function(a,t){return a+t.n;},0); }
+function cstBump(si,ti,d){ var t=cstData.students[si].types[ti]; t.n=Math.max(0,t.n+d); cstRender(); }
+function cstView(m){ cstMode=m; cstRender(); }
+function cstToggle(si){ cstOpen[si]=!cstOpen[si]; cstRender(); }
+function cstWhere(t){
+  return t.where.slice(0,3).map(function(w){ return (w.date?w.date.slice(5).replace('-','/')+' ':'')+w.exam+' '+w.q+'번'; }).join(', ')+(t.where.length>3?' 외 '+(t.where.length-3)+'문항':'');
+}
+function cstByType(){
+  var m={}; cstData.students.forEach(function(s){ s.types.forEach(function(t){ if(t.n) (m[t.name]=m[t.name]||[]).push({name:s.name,n:t.n}); }); });
+  return Object.keys(m).map(function(k){return {name:k,who:m[k],max:Math.max.apply(null,m[k].map(function(w){return w.n;}))};})
+    .sort(function(a,b){return b.who.length-a.who.length||a.name.localeCompare(b.name,'ko');});
+}
+function cstRender(){
+  if(!cstData) return;
+  var list=document.getElementById('cst-list'), has=cstData.students.filter(function(s){return s.types.length;});
+  document.getElementById('cst-tools').style.display=has.length?'':'none';
+  document.getElementById('cst-v-stu').className=cstMode==='stu'?'on':'';
+  document.getElementById('cst-v-type').className=cstMode==='type'?'on':'';
+  if(!has.length){
+    list.innerHTML='<div class="cst-full">'+(!cstData.students.length?'이 반에 학생이 없어요.':!cstData.exams?'이 기간에 유형이 붙은 시험이 없어요. 기간을 늘리거나, 시험의 "답안 등록"에서 문항 유형을 채워주세요.':'이 기간에 틀린 유형 기록이 없어요. 기간을 늘려보세요.')+'</div>';
+    return;
+  }
+  if(cstMode==='type'){
+    list.innerHTML=cstByType().map(function(t){
+      return '<div class="cst-card"><div class="cst-nm">'+escHtml(t.name)+'<small>'+t.who.length+'명 · 한 명당 최대 '+t.max+'문제</small></div><div style="font-size:14px;color:#334155;margin-top:8px;line-height:1.7;">'
+        +t.who.map(function(w){return escHtml(w.name)+' '+w.n;}).join(' · ')+'</div></div>';
+    }).join('')||'<div class="cst-full">고른 문제가 없어요.</div>';
+    return;
+  }
+  var none=cstData.students.filter(function(s){return !s.types.length;});
+  list.innerHTML=cstData.students.map(function(s,si){
+    if(!s.types.length) return '';
+    var hidden=0, rows=s.types.map(function(t,ti){
+      if(!cstOpen[si] && ti>=5 && !t.n){ hidden++; return ''; }
+      return '<div class="cst-row'+(t.n?'':' off')+'"><div class="cst-nm">'+escHtml(t.name)+'<small>'+t.total+'문항 중 '+t.wrong+'개 틀림 · '+escHtml(cstWhere(t))+'</small></div>'
+        +'<div class="cst-num"><button aria-label="빼기" onclick="cstBump('+si+','+ti+',-1)">−</button><b>'+t.n+'</b><button aria-label="더하기" onclick="cstBump('+si+','+ti+',1)">+</button></div></div>';
+    }).join('');
+    return '<div class="cst-card"><div class="cst-head"><b>'+escHtml(s.name)+'</b><span>총 '+cstSum(s)+'문제</span><button class="cst-copy" onclick="cstCopy('+si+',this)">📋 복사</button></div>'+rows
+      +(hidden?'<button class="cst-more" onclick="cstToggle('+si+')">다른 유형 '+hidden+'개 더 보기 ▾</button>':(cstOpen[si]?'<button class="cst-more" onclick="cstToggle('+si+')">접기 ▴</button>':''))+'</div>';
+  }).join('')+(none.length?'<div class="cst-full">틀린 유형 기록이 없는 학생: '+none.map(function(s){return escHtml(s.name)+(s.graded?'':'(채점 기록 없음)');}).join(', ')+'</div>':'');
+}
+function cstText(s){
+  return '['+s.name+'] 총 '+cstSum(s)+'문제\n'+s.types.filter(function(t){return t.n;}).map(function(t){return '- '+t.name+' '+t.n+'문제';}).join('\n');
+}
+async function cstCopy(si,btn){
+  var txt = si>=0 ? cstText(cstData.students[si])
+    : cstMode==='type' ? cstByType().map(function(t){return '['+t.name+'] '+t.who.map(function(w){return w.name+' '+w.n+'문제';}).join(', ');}).join('\n')
+    : cstData.students.filter(cstSum).map(cstText).join('\n\n');
+  var old=btn.textContent;
+  try{ await navigator.clipboard.writeText(txt); btn.textContent='✅ 복사됨'; setTimeout(function(){ btn.textContent=old; },1500); }
+  catch(e){ prompt('아래 내용을 복사하세요', txt); }
+}
+function cstPrint(){
+  var w=window.open('','_blank');
+  if(!w){ alert('팝업이 막혀 있어요. 주소창 오른쪽에서 팝업을 허용해주세요.'); return; }
+  var sel=document.getElementById('cst-class'), title=sel.options[sel.selectedIndex].text+' 맞춤 테스트 구성';
+  var body = cstMode==='type'
+    ? '<table><tr><th>유형</th><th>학생 (문제 수)</th></tr>'+cstByType().map(function(t){return '<tr><td>'+escHtml(t.name)+'</td><td>'+t.who.map(function(x){return escHtml(x.name)+' '+x.n;}).join(' · ')+'</td></tr>';}).join('')+'</table>'
+    : cstData.students.filter(cstSum).map(function(s){
+        return '<section><h2>'+escHtml(s.name)+' <small>총 '+cstSum(s)+'문제</small></h2><table>'+s.types.filter(function(t){return t.n;}).map(function(t){
+          return '<tr><td>'+escHtml(t.name)+'</td><td class="n">'+t.n+'문제</td><td class="w">'+escHtml(cstWhere(t))+'</td></tr>';}).join('')+'</table></section>';
+      }).join('');
+  w.document.write('<!DOCTYPE html><meta charset="utf-8"><title>'+escHtml(title)+'</title><style>body{font-family:Pretendard,"맑은 고딕",sans-serif;margin:24px;color:#111;}h1{font-size:18px;}h2{font-size:15px;margin:16px 0 4px;}small{color:#555;font-weight:500;}table{width:100%;border-collapse:collapse;font-size:13px;}td,th{border:1px solid #bbb;padding:5px 8px;text-align:left;}.n{width:60px;}.w{width:45%;color:#555;font-size:11px;}section{break-inside:avoid;}</style><h1>'+escHtml(title)+'</h1>'+body);
+  w.document.close(); w.focus(); setTimeout(function(){ w.print(); },300);
+}
 </script>
 </body>
 </html>
