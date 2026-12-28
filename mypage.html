@@ -10,9 +10,9 @@
 <meta http-equiv="Expires" content="0">
 <title>마이페이지 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=80"></script>
+<script src="firebase-api.js?v=81"></script>
 <script src="home-popup.js?v=4"></script>
-<script src="student-tabbar.js?v=1" defer></script>
+<script src="student-tabbar.js?v=2" defer></script>
 <script src="chat-widget.js?v=2" defer></script>
 <script src="faq-data.js"></script>
 <style>
@@ -46,6 +46,20 @@ a{text-decoration:none;}
 .quick-btn:hover{border-color:#3b6cf7;color:#3b6cf7;background:#f8faff;}
 
 .tab-h1{font-size:24px;font-weight:900;color:#1e293b;margin:4px 2px 16px;}
+
+.wr-row{display:flex;align-items:center;gap:10px;min-height:56px;padding:10px 0;border-top:1px solid #f1f5f9;color:#1e293b;}
+.wr-row>div{flex:1;min-width:0;} .wr-row b{display:block;font-size:15px;overflow-wrap:anywhere;} .wr-row small{font-size:12px;color:#64748b;}
+.wr-tag{font-size:13px;font-weight:800;padding:5px 10px;border-radius:20px;white-space:nowrap;background:#fee2e2;color:#b91c1c;} .wr-tag.ok{background:#dcfce7;color:#15803d;}
+#wr-panel{display:none;position:fixed;inset:0;z-index:94;background:#f1f5f9;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
+body.wr-open{overflow:hidden;} body.wr-open #wr-panel{display:block;}
+.wr-in{max-width:760px;margin:0 auto;padding:12px 12px calc(150px + env(safe-area-inset-bottom));}
+.wr-back{display:inline-flex;align-items:center;min-height:44px;padding:0 14px 0 2px;font-size:16px;font-weight:700;color:#1d4ed8;}
+.wr-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;} .wr-h b{font-size:17px;} .wr-h span{font-size:12.5px;font-weight:700;color:#1d4ed8;background:#e8efff;padding:4px 10px;border-radius:20px;}
+.wr-img{border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#fff;min-height:44px;font-size:13px;color:#64748b;} .wr-img img{display:block;max-width:100%;height:auto;}
+.wr-ans{display:flex;gap:8px;margin:10px 0;} .wr-ans div{flex:1;min-width:0;border-radius:10px;padding:8px;text-align:center;overflow-wrap:anywhere;} .wr-ans small{display:block;font-size:12px;color:#64748b;} .wr-ans b{font-size:20px;}
+.wr-mine{background:#fef2f2;color:#b91c1c;} .wr-right{background:#f0fdf4;color:#15803d;}
+.wr-pt{background:#fffbeb;border-radius:10px;padding:12px;margin-bottom:10px;font-size:14px;line-height:1.65;color:#451a03;white-space:pre-wrap;overflow-wrap:anywhere;} .wr-pt b{display:block;font-size:13px;color:#92400e;margin-bottom:2px;}
+.wr-btn{width:100%;min-height:46px;border-radius:10px;border:1.5px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:800;font-family:inherit;cursor:pointer;margin-top:8px;} .wr-btn.main{background:#e8efff;border-color:#e8efff;color:#1d4ed8;}
 
 /* 탭 */
 .tab-nav{display:flex;gap:6px;margin-bottom:20px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;}
@@ -363,6 +377,12 @@ a{text-decoration:none;}
       <div id="sh-body"><div class="spinner">불러오는 중...</div></div>
     </div>
 
+    <!-- 틀린 문제 다시보기 (폰으로 본 시험이 있을 때만) -->
+    <div class="card" data-tab="grade" id="wr-card" style="display:none;">
+      <div class="card-title"><span>❌</span> 틀린 문제 다시보기</div>
+      <div id="wr-list"></div>
+    </div>
+
     <!-- 자주 틀리는 유형 (유형이 붙은 시험 채점 결과가 있을 때만 노출, 2026-09-21 추가) -->
     <div class="card" data-tab="grade" id="weak-type-card" style="display:none;">
       <div class="card-title"><span>📉</span> 자주 틀리는 유형</div>
@@ -492,6 +512,14 @@ a{text-decoration:none;}
     <img id="hw-photo-modal-img" src="" style="display:block;width:100%;max-height:88vh;object-fit:contain;background:#000;">
   </div>
 </div>
+
+<!-- 틀린 문제 다시보기 — 시험 하나 자세히 (주소 #grade/시험id 라서 폰 뒤로가기로 닫힘) -->
+<div id="wr-panel"><div class="wr-in">
+  <a href="#grade" class="wr-back">‹ 성적</a>
+  <h1 class="tab-h1" id="wr-title" style="margin-bottom:4px;"></h1>
+  <div id="wr-sub" style="font-size:14px;color:#64748b;margin:0 2px 14px;"></div>
+  <div id="wr-body"></div>
+</div></div>
 
 <!-- 테스트 응시 -->
 <div id="live-exam-modal" class="pw-modal-bg" onclick="if(event.target===this)closeLiveExam()">
@@ -660,6 +688,81 @@ function renderWeakTypes(){
   }
 }
 
+// ── 틀린 문제 다시보기 (2026-12-28) ──
+var wrAll=false, wrTok=0;
+async function wrLoadList(){
+  var card=document.getElementById('wr-card');
+  if(session.authId && session.authId!==session.id) return; // 학부모 계정은 규칙상 시험 기록을 못 읽음
+  try{
+    var r=await fetch(SU+'?action=getMyWrongReview&studentId='+encodeURIComponent(session.id)).then(function(x){return x.json();});
+    if(!r.success) throw new Error(r.error||r.msg||'');
+    card.style.display=r.exams.length?'':'none';
+    var l=wrAll?r.exams:r.exams.slice(0,5);
+    document.getElementById('wr-list').innerHTML=l.map(function(e){
+      var t='<div><b>'+escHtml(e.name)+'</b><small>'+escHtml(e.date)+(e.count?' · '+e.count+'문항':'')+'</small></div>';
+      return e.wrong ? '<a class="wr-row" href="#grade/'+encodeURIComponent(e.examId)+'">'+t+'<span class="wr-tag">'+e.wrong+'개 틀림</span><span style="font-size:20px;color:#94a3b8;">›</span></a>'
+        : '<div class="wr-row">'+t+'<span class="wr-tag ok">다 맞음 🎉</span></div>';
+    }).join('')+(r.exams.length>l.length?'<button class="wr-btn" onclick="wrAll=true;wrLoadList()">지난 시험 더 보기 ('+(r.exams.length-l.length)+')</button>':'');
+  }catch(e){ console.warn('[틀린 문제 다시보기]',e); }
+}
+function wrRoute(){
+  var id=(location.hash.match(/^#grade\/(.+)$/)||[])[1];
+  document.body.classList.toggle('wr-open',!!id);
+  if(id) wrOpen(decodeURIComponent(id));
+}
+function wrShow(v,type){ v=String(v); return v==='' ? '안 씀' : (type!=='short' && /^[1-5]$/.test(v)) ? '①②③④⑤'[v-1] : v; }
+// 폰에서 글씨가 크게 보이게 그림의 양옆 빈 곳을 잘라내고 화면 폭에 맞춰 키움
+function wrTrim(im,w){
+  var c=document.createElement('canvas'), g=c.getContext('2d',{willReadFrequently:true}), W=c.width=im.naturalWidth, H=c.height=im.naturalHeight, l=W, r=0;
+  g.drawImage(im,0,0); var d=g.getImageData(0,0,W,H).data;
+  for(var y=0;y<H;y++) for(var x=0;x<W;x++){ var i=(y*W+x)*4; if(d[i+3]>40 && d[i]+d[i+1]+d[i+2]<640){ if(x<l) l=x; if(x>r) r=x; } }
+  if(r<=l) return;
+  l=Math.max(0,l-6); r=Math.min(W,r+7); im.style.width=Math.round((r-l)/W*w*1.85)+'px';
+  if(l<4 && r>W-4) return;
+  c.width=r-l; g.fillStyle='#fff'; g.fillRect(0,0,r-l,H); g.drawImage(im,-l,0); im.src=c.toDataURL('image/png');
+}
+async function wrPic(examId,set,q,box){
+  box.textContent='불러오는 중...';
+  try{
+    var d=await (await window.mkdbReady).collection('exam_keys').doc(examId+'__'+set+'__'+q).get();
+    if(!d.exists){ box.textContent=set==='S'?'이 문제는 해설이 없어요.':'문제 그림이 없어요.'; return null; }
+    var im=new Image(); im.alt=q+'번 '+(set==='S'?'해설':'문제'); im.src=d.data().img; await im.decode();
+    wrTrim(im,d.data().w);
+    box.textContent=''; box.appendChild(im); return d.data().img;
+  }catch(e){ console.warn('[틀린 문제 그림]',e); box.textContent='그림을 불러오지 못했어요.'; return null; }
+}
+async function wrOpen(examId){
+  var tok=++wrTok, body=document.getElementById('wr-body'), title=document.getElementById('wr-title'), sub=document.getElementById('wr-sub'), r;
+  title.textContent='틀린 문제'; sub.textContent=''; body.innerHTML='<div class="spinner">불러오는 중...</div>'; document.getElementById('wr-panel').scrollTop=0;
+  try{ r=await fetch(SU+'?action=getMyWrongDetail&studentId='+encodeURIComponent(session.id)+'&examId='+encodeURIComponent(examId)).then(function(x){return x.json();}); }catch(e){ r={}; }
+  if(tok!==wrTok) return;
+  if(!r.success){ body.innerHTML='<div class="empty-msg"></div>'; body.firstChild.textContent=r.msg||'불러오지 못했어요. 잠시 후 다시 눌러 주세요.'; return; }
+  title.textContent=r.name; sub.textContent='틀린 문제 '+r.items.length+'개'; body.textContent='';
+  r.items.forEach(function(it){
+    var c=document.createElement('div'), img=null; c.className='card';
+    c.innerHTML='<div class="wr-h"><b>'+Number(it.q)+'번</b>'+(it.category?'<span>'+escHtml(it.category)+'</span>':'')+'</div>'+(it.img?'<div class="wr-img"></div>':'')
+      +'<div class="wr-ans"><div class="wr-mine"><small>내가 쓴 답</small><b>'+escHtml(wrShow(it.mine,it.type))+'</b></div><div class="wr-right"><small>정답</small><b>'+escHtml(it.correct.map(function(x){return wrShow(x,it.type);}).join(', ')||'-')+'</b></div></div>'
+      +(it.point?'<div class="wr-pt"><b>💡 개념 포인트</b>'+escHtml(it.point)+'</div>':'');
+    body.appendChild(c);
+    var got=it.img?wrPic(examId,'O',it.q,c.querySelector('.wr-img')):Promise.resolve(null); got.then(function(u){ img=u; });
+    if(it.sol){
+      var b=document.createElement('button'), box=null; b.className='wr-btn main'; b.textContent='📖 해설 보기'; c.appendChild(b);
+      b.onclick=function(){
+        if(box){ var off=box.style.display==='none'; box.style.display=off?'':'none'; b.textContent=off?'📖 해설 접기':'📖 해설 보기'; return; }
+        box=document.createElement('div'); box.className='wr-img'; box.style.marginTop='8px'; b.after(box); b.textContent='📖 해설 접기'; wrPic(examId,'S',it.q,box);
+      };
+    }
+    if(!isPreviewMode){ // 미리보기에서 누르면 선생님용 질의응답이 열려서 뺌
+      var a=document.createElement('button'); a.className='wr-btn'; a.textContent='💬 이 문제 질문하기'; c.appendChild(a);
+      a.onclick=function(){
+        var v={ title:'['+r.name+'] '+it.q+'번 질문이요', img:img };
+        try{ sessionStorage.setItem('mk_qna_ask',JSON.stringify(v)); }catch(e){ v.img=null; try{ sessionStorage.setItem('mk_qna_ask',JSON.stringify(v)); }catch(e2){} }
+        location.href='qna.html';
+      };
+    }
+  });
+}
+
 // ── 누적 성적표 ──
 var shData = null; // { examGroups:{name:[...]}, hwGroups:{name:[...]} }
 var HW_PASS_LABEL={complete:'완료',partial:'일부미이행',incomplete:'미이행',notsub:'미제출',na:'해당없음'};
@@ -668,7 +771,7 @@ var HW_PASS_COLOR={complete:'#16a34a',partial:'#ca8a04',incomplete:'#dc2626',not
 var shTab='exam', shExamType='daily';
 // 성적 칸을 열 때마다 최신으로 불러옴(이미 보이던 내용은 새로 올 때까지 그대로 둠)
 var myPageReady=false;
-window.onMkTab=function(k){ if(k==='grade' && myPageReady) loadScoreHistory(); };
+window.onMkTab=function(k){ if(k==='grade' && myPageReady){ loadScoreHistory(); wrLoadList(); } };
 async function loadScoreHistory(){
   try{
     var r = await fetch(SU+'?action=getMyScoreHistory&studentId='+encodeURIComponent(session.id)+'&classId='+encodeURIComponent(session.classId||'')).then(function(res){return res.json();});
@@ -853,7 +956,8 @@ document.addEventListener('DOMContentLoaded', async function(){
   }
 
   myPageReady=true;
-  if(window.mkTabNow && mkTabNow()==='grade') loadScoreHistory();
+  if(window.mkTabNow && mkTabNow()==='grade'){ loadScoreHistory(); wrLoadList(); }
+  window.addEventListener('hashchange', wrRoute); wrRoute();
   loadInfo();
   loadAttendance();
   loadClassMaterials();

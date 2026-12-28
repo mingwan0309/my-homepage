@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>차시 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=80"></script>
-<script src="wrong-sheet.js?v=1"></script>
+<script src="firebase-api.js?v=81"></script>
+<script src="wrong-sheet.js?v=2"></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -3027,12 +3027,12 @@ function wsMsg(t,bad){ var el=document.getElementById('ws-msg'); if(el){ el.text
 function wsRenderSlots(){
   var ex=wsExam(currentExamId), el=document.getElementById('ws-slots'); if(!ex||!el) return;
   var base=(ex.setOTypes&&ex.setOTypes.length)?ex.setOTypes:(ex.questionCategories||[]);
-  el.innerHTML=[['O','원본 시험지','내신 오답집에 쓰여요'],['A','변형 1차','시험 본 날 숙제'],['B','변형 2차','2주 뒤 숙제']].map(function(r){
+  el.innerHTML=[['O','원본 시험지','학생 다시보기·오답집에 쓰여요'],['A','변형 1차','시험 본 날 숙제'],['B','변형 2차','2주 뒤 숙제']].map(function(r){
     var n=ex['set'+r[0]], bad=(r[0]!=='O'&&n)?mkWS.mismatches(base, ex['set'+r[0]+'Types']):[];
     var cnt=n&&ex.questionCount&&n!==ex.questionCount;
     return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e2e8f0;">'
       +'<div style="flex:1;min-width:0;"><div style="font-size:13.5px;font-weight:700;">'+r[1]+' <span style="font-weight:500;color:#94a3b8;font-size:12px;">'+r[2]+'</span></div>'
-      +'<div style="font-size:12px;color:'+(n?'#16a34a':'#94a3b8')+';">'+(n?'✅ '+n+'문제 저장됨':'아직 없음')+'</div>'
+      +'<div style="font-size:12px;color:'+(n?'#16a34a':'#94a3b8')+';">'+(n?'✅ '+n+'문제 저장됨'+(r[0]==='O'?(ex.setS?' · 해설도 있음':' · 해설 없음(다시 올리면 채워져요)'):''):'아직 없음')+'</div>'
       +(bad.length?'<div style="font-size:12px;color:#b45309;">⚠️ '+bad.join(', ')+'번 유형이 원본과 달라요. 순서를 확인해주세요.</div>':'')
       +(cnt?'<div style="font-size:12px;color:#b45309;">⚠️ 시험은 '+ex.questionCount+'문항인데 '+n+'번까지 있어요.</div>':'')+'</div>'
       +'<button type="button" onclick="wsPick(\''+r[0]+'\')" style="min-height:44px;padding:0 14px;border:1.5px solid #93c5fd;background:#fff;color:#1d4ed8;border-radius:9px;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap;">'+(n?'다시 올리기':'PDF 올리기')+'</button></div>';
@@ -3042,6 +3042,7 @@ function wsPick(set){ if(wsBusy){ alert('지금 올리는 중이에요. 끝나�
 async function wsStore(examId,set,f,step){
   var r=await mkWS.saveSet(examId,set,f,step), ex=wsExam(examId);
   if(ex){ ex['set'+set]=r.max; ex['set'+set+'Types']=r.types; }
+  if(ex&&set==='O') ex.setS=r.solutions;
   mkWS.clearCache();
   if(examId===currentExamId) wsRenderSlots();
   return r;
@@ -3051,7 +3052,7 @@ async function wsUpload(input){
   wsBusy=true;
   try{
     var r=await wsStore(id,set,f,function(t){ wsMsg(t); });
-    wsMsg('✅ '+mkWS.SET_NAME[set]+' '+r.count+'문제를 저장했어요.'+(r.missing.length?'\n⚠️ '+r.missing.join(', ')+'번은 PDF에서 못 찾았어요.':''), r.missing.length>0);
+    wsMsg('✅ '+mkWS.SET_NAME[set]+' '+r.count+'문제를 저장했어요.'+(set==='O'?(r.solutions?' 해설 '+r.solutions+'개도 저장했어요.':'\n⚠️ 해설은 이 PDF에 없어요. 해설까지 넣어서 받은 PDF를 올리면 학생이 해설도 볼 수 있어요.'):'')+(r.missing.length?'\n⚠️ '+r.missing.join(', ')+'번은 PDF에서 못 찾았어요.':''), r.missing.length>0);
   }catch(e){ wsMsg('❌ '+(e.message||e), true); }
   wsBusy=false;
 }
@@ -3752,6 +3753,8 @@ async function saveAnswerKey(){
     // 방금 저장한 코드의 답안을 메모리에도 반영(탭 ✓ 표시·다른 코드로 갔다 와도 유지)
     if(akCurCode==='') akKeyFull.answerKey=akRows.slice();
     else { akKeyFull.codeKeys=akKeyFull.codeKeys||{}; akKeyFull.codeKeys[akCurCode]=akRows.slice(); }
+    // 처음 나온 유형만 개념 포인트를 만들어 둠(유형마다 한 번) — 실패해도 답안 저장에는 영향 없음
+    mkWS.fillConcepts(akRows.map(function(x){return x.category;})).catch(function(e){ console.warn('[개념 포인트] 실패:', e); });
     var ex=exams.find(function(e){return e.id===currentExamId;});
     if(ex){ ex.hasAnswerKey=true; ex.questionCount=akRows.length; }
     // 개수형 시험은 "총 문항 수"가 곧 문항 수 — 답안 등록에서 바꾼 문항 수를 위쪽 칸과 저장값에도 반영

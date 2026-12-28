@@ -56,7 +56,7 @@ function init(){
   st.textContent += TABS.map(function(t){ return 'body[data-mktab="'+t[0]+'"] [data-tab]:not([data-tab="'+t[0]+'"]){display:none !important;}'; }).join('');
   var pos = {}, cur = '';
   function show(){
-    var k = location.hash.slice(1);
+    var k = location.hash.slice(1).split('/')[0]; // #grade/시험id = 성적 칸 안의 자세히 보기
     if (k==='qna' || !TABS.some(function(t){ return t[0]===k; })) k = 'home';
     if (k === cur) return;
     if (cur) pos[cur] = lastY;
@@ -67,7 +67,7 @@ function init(){
   var lastY = 0;
   window.addEventListener('scroll', function(){ lastY = window.scrollY; }, { passive:true });
   bar.addEventListener('click', function(e){ // 지금 보고 있는 칸을 또 누르면 맨 위로
-    var a = e.target.closest('a'); if (a && a.dataset.k===cur) { e.preventDefault(); window.scrollTo({ top:0, behavior:'smooth' }); }
+    var a = e.target.closest('a'); if (a && a.dataset.k===cur && location.hash.indexOf('/')<0) { e.preventDefault(); window.scrollTo({ top:0, behavior:'smooth' }); }
   });
   window.addEventListener('hashchange', show);
   window.mkTabNow = function(){ return cur; };

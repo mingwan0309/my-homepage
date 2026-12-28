@@ -38,6 +38,18 @@ function findAnswers(toks){
   return toks.filter(function(t){ return /^\d{2,3}$/.test(t.s.trim()) && t.h < 14 && t.y > 50 && t.y < H-150; })
     .map(function(t){ return { q:Number(t.s.trim()), x:t.x, y:t.y, h:t.h, w:t.w }; });
 }
+// 해설 쪽: 큰 번호 바로 오른쪽에 "정답", 그 아래에 "해설"이 있음
+function findSolutions(toks){
+  var out = [];
+  toks.forEach(function(t){
+    var s = t.s.trim();
+    if (!/^\d{2,3}$/.test(s) || t.h < 14) return;
+    function near(word, lo, hi){ return toks.filter(function(b){ return b.s.trim()===word && b.x > t.x+15 && b.x < t.x+80 && b.y > t.y+lo && b.y < t.y+hi; })[0]; }
+    var an = near('정답', -6, 14), so = an && toks.filter(function(b){ return b.s.trim()==='해설' && Math.abs(b.x-an.x) < 4 && b.y < an.y && b.y > an.y-60; }).sort(function(a,b){ return b.y-a.y; })[0];
+    if (so) out.push({ q:Number(s), x:t.x, y:t.y, h:t.h, sx:so.x+so.w+3, sy:so.y+so.h*1.15 });
+  });
+  return out;
+}
 async function renderPage(page){
   var vp = page.getViewport({ scale:SCALE });
   var cv = document.createElement('canvas');
@@ -72,18 +84,32 @@ function crop(cv, x0, yTop, x1, yBot, erase, trimRight){
   if (url.length > 600000) url = o.toDataURL('image/jpeg', 0.85); // 문서 하나 1MB 제한
   return { img:url, w:nw/SCALE, h:nh/SCALE };
 }
+// 나뉜 조각들을 위아래로 이어 한 장으로
+async function stack(parts){
+  if (parts.length < 2) return parts[0];
+  var ims = await Promise.all(parts.map(function(p){ return new Promise(function(ok, no){ var im = new Image(); im.onload = function(){ ok(im); }; im.onerror = no; im.src = p.img; }); }));
+  var c = document.createElement('canvas'), g = c.getContext('2d'), y = 0;
+  c.width = Math.max.apply(null, ims.map(function(i){ return i.width; })); c.height = ims.reduce(function(a,i){ return a+i.height; }, 0);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  ims.forEach(function(i){ g.drawImage(i, 0, y); y += i.height; });
+  var url = c.toDataURL('image/png');
+  if (url.length > 600000) url = c.toDataURL('image/jpeg', 0.85);
+  return { img:url, w:c.width/SCALE, h:c.height/SCALE };
+}
 async function parsePdf(buf, onStep){
   await mkLoadLib('pdfjs');
   var pdf = await pdfjsLib.getDocument({ data:new Uint8Array(buf) }).promise;
-  var pages = [], colR = 0;
+  var pages = [], colR = 0, solR = 0, seenSol = false;
   for (var p=1; p<=pdf.numPages; p++) {
     var page = await pdf.getPage(p);
     var vb = page.view, toks = pageTokens(await page.getTextContent());
-    var qs = findQuestions(toks), as = findAnswers(toks);
+    var qs = findQuestions(toks), as = findAnswers(toks), ss = findSolutions(toks);
     qs.forEach(function(q){ if (q.x > (vb[2]-vb[0])*0.4) colR = Math.max(colR, q.x); });
-    if (qs.length || as.length) pages.push({ page:page, qs:qs, as:as, w:vb[2]-vb[0] });
+    ss.forEach(function(q){ if (q.x > (vb[2]-vb[0])*0.4) solR = Math.max(solR, q.x); });
+    if (ss.length) seenSol = true;
+    if (qs.length || as.length || seenSol) pages.push({ page:page, qs:qs, as:as, ss:ss, w:vb[2]-vb[0] });
   }
-  var items = {}, answers = {}, dup = [];
+  var items = {}, answers = {}, sols = {}, dup = [], lastSol = 0;
   for (var k=0; k<pages.length; k++) {
     if (onStep) onStep('✂️ 문제를 자르는 중… ('+(k+1)+'/'+pages.length+'쪽)');
     var P = pages[k], cv = await renderPage(P.page);
@@ -107,14 +133,30 @@ async function parsePdf(buf, onStep){
       var c = crop(cv, a.x+(a.w||12)+2, a.y+a.h+3, x1, Math.min(yb, a.y-4), null, true);
       if (c && !answers[a.q]) answers[a.q] = c;
     });
+    // 해설: 왼쪽 단 → 오른쪽 단 순서로. 번호 없이 시작하는 부분은 앞 문제 해설이 넘어온 것이라 이어 붙임
+    if (P.ss.length || lastSol) {
+      var L = 36, R = solR || L+279, firstPage = !lastSol;
+      var headTop = firstPage ? Math.max.apply(null, P.ss.map(function(o){ return o.y+o.h; })) : 778;
+      [[L, R-21], [R, P.w-22]].forEach(function(col){
+        var list = P.ss.filter(function(o){ return Math.abs(o.x-col[0]) < 60; }).sort(function(a,b){ return b.y-a.y; });
+        function add(q, c, more){ if (c) { if (!sols[q]) sols[q] = [c]; else if (more) sols[q].push(c); } }
+        if (lastSol) add(lastSol, crop(cv, col[0]+61, headTop, col[1], list.length ? list[0].y+list[0].h : 44, null, true), true);
+        list.forEach(function(q, n){
+          var nx = list[n+1];
+          add(q.q, crop(cv, q.sx, q.sy, col[1], nx ? nx.y+nx.h : 44, null, true));
+          lastSol = q.q;
+        });
+      });
+    }
     cv.width = cv.height = 0;
   }
+  for (var sq in sols) sols[sq] = await stack(sols[sq]);
   var list = Object.keys(items).map(Number).sort(function(a,b){ return a-b; }).map(function(q){
     var it = items[q], an = answers[q];
     if (an) it.ans = { img:an.img, w:an.w, h:an.h };
     return it;
   });
-  return { items:list, dup:dup };
+  return { items:list, dup:dup, sols:sols };
 }
 
 /* ---------- 저장·읽기 ---------- */
@@ -139,15 +181,52 @@ async function saveSet(examId, set, file, onStep){
   var max = items[items.length-1].q, dels = [];
   for (var q=1; q<=Math.max(old,max); q++) if (!have[q]) dels.push(db.collection('exam_keys').doc(itemId(examId,set,q)).delete());
   await Promise.all(dels);
-  var upd = {}; upd['set'+set] = max; upd['set'+set+'Types'] = Array.from({ length:max }, function(_,n){ var f = items.filter(function(it){ return it.q===n+1; })[0]; return f ? (f.type||'?') : ''; });
+  // 원본에는 해설도 같이 보관(학생 "틀린 문제 다시보기"용) — 문제와 따로 둬야 문서 하나 1MB를 안 넘음
+  var solN = 0, solMax = 0;
+  if (set==='O') {
+    var sq = Object.keys(r.sols).map(Number).filter(function(q){ return have[q]; }), oldS = Number(ex.data().setS||0), jobs = [];
+    solN = sq.length; solMax = sq.length ? Math.max.apply(null, sq) : 0;
+    for (var k=0; k<sq.length; k+=8) {
+      var sb = db.batch();
+      sq.slice(k,k+8).forEach(function(q){ var c = r.sols[q]; sb.set(db.collection('exam_keys').doc(itemId(examId,'S',q)), { itemOf:String(examId), set:'S', q:q, img:c.img, w:c.w, h:c.h }); });
+      await sb.commit();
+    }
+    for (q=1; q<=oldS; q++) if (sq.indexOf(q)<0) jobs.push(db.collection('exam_keys').doc(itemId(examId,'S',q)).delete());
+    await Promise.all(jobs);
+  }
+  var upd = {}; if (set==='O') upd.setS = solMax;
+  upd['set'+set] = max; upd['set'+set+'Types'] = Array.from({ length:max }, function(_,n){ var f = items.filter(function(it){ return it.q===n+1; })[0]; return f ? (f.type||'?') : ''; });
   await ref.update(upd);
-  return { count:items.length, max:max, types:upd['set'+set+'Types'], missing:upd['set'+set+'Types'].map(function(t,n){ return t?0:n+1; }).filter(Boolean) };
+  return { count:items.length, solutions:solN, max:max, types:upd['set'+set+'Types'], missing:upd['set'+set+'Types'].map(function(t,n){ return t?0:n+1; }).filter(Boolean) };
 }
 // 변형 문항의 유형이 원본(없으면 답안 등록 때 붙인 유형)과 다른 번호 — 순서가 섞인 시험지를 잡아냄
 function mismatches(base, types){
   var out = [];
   (types||[]).forEach(function(t,i){ if (t && t!=='?' && base && base[i] && base[i]!=='?' && normType(t)!==normType(base[i])) out.push(i+1); });
   return out;
+}
+/* ---------- 개념 포인트 ----------
+   유형마다 딱 한 번만 AI(Gemini, 유료)로 만들어 problem_types.point에 저장하고 계속 씀 — 문제마다·학생마다 만들지 말 것.
+   names를 주면 그 유형만, 안 주면 등록된 유형 전부 중 비어 있는 것만 채움. problem_types는 선생님만 쓸 수 있어 조교면 건너뜀. */
+async function fillConcepts(names, onStep){
+  var me = JSON.parse(localStorage.getItem('mkmath_session')||'null');
+  if (!me || me.role!=='teacher') return { made:0 };
+  var want = names && names.reduce(function(o,n){ if (n) o[normType(n)] = 1; return o; }, {});
+  var all = (await fetch(SU+'?action=getProblemTypes').then(function(r){ return r.json(); })).types||[];
+  var todo = all.filter(function(t){ return !t.point && (!want || want[normType(t.name)]); }), made = 0;
+  for (var i=0; i<todo.length; i+=15) {
+    if (onStep) onStep('💡 개념 포인트 만드는 중… ('+i+'/'+todo.length+')');
+    var part = todo.slice(i,i+15);
+    var r = await fetch(SU, { method:'POST', headers:{ 'Content-Type':'text/plain' }, body:JSON.stringify({ action:'aiConceptPoints', types:part.map(function(t){ return { name:t.name, group:t.group }; }) }) }).then(function(x){ return x.json(); });
+    if (!r || !r.success) throw new Error((r&&(r.msg||r.error))||'응답 없음');
+    var got = await Promise.all((r.items||[]).map(function(it){
+      var t = part[Number(it.i)-1]; if (!t || !it.point) return 0;
+      return fetch(SU+'?action=setProblemTypePoint&id='+encodeURIComponent(t.id)+'&point='+encodeURIComponent(it.point)+'&by=ai').then(function(x){ return x.json(); }).then(function(x){ return x.success?1:0; });
+    }));
+    got = got.reduce(function(a,b){ return a+b; }, 0); made += got;
+    if (!got) throw new Error('저장된 것이 없어요');
+  }
+  return { made:made, left:todo.length-made };
 }
 var cache = {};
 async function loadItem(examId, set, q){
@@ -261,5 +340,5 @@ function showResult(r, fileName){
   el('button','닫기', btn+'background:#f1f5f9;color:#475569;').onclick = function(){ bg.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 60000); };
   bg.appendChild(box); document.body.appendChild(bg);
 }
-window.mkWS = { SET_NAME:SET_NAME, parsePdf:parsePdf, saveSet:saveSet, mismatches:mismatches, buildPdf:buildPdf, showResult:showResult, clearCache:function(){ cache = {}; }, _cache:function(id,v){ cache[id]=Promise.resolve(v); } };
+window.mkWS = { SET_NAME:SET_NAME, parsePdf:parsePdf, saveSet:saveSet, fillConcepts:fillConcepts, mismatches:mismatches, buildPdf:buildPdf, showResult:showResult, clearCache:function(){ cache = {}; }, _cache:function(id,v){ cache[id]=Promise.resolve(v); } };
 })();

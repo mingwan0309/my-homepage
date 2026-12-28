@@ -1308,7 +1308,7 @@ api.deleteExam = function(db, p){
     // 잘라서 저장해둔 문제 그림(wrong-sheet.js)도 같이 지움
     return db.collection('exams').doc(eid).get().then(function(d){
       var ex = d.exists ? d.data() : {}, jobs = [];
-      ['O','A','B'].forEach(function(set){ for (var q=1; q<=Number(ex['set'+set]||0); q++) jobs.push(db.collection('exam_keys').doc(eid+'__'+set+'__'+q).delete().catch(function(){})); });
+      ['O','A','B','S'].forEach(function(set){ for (var q=1; q<=Number(ex['set'+set]||0); q++) jobs.push(db.collection('exam_keys').doc(eid+'__'+set+'__'+q).delete().catch(function(){})); });
       return Promise.all(jobs);
     }).catch(function(){});
   }).then(function(){
@@ -2389,7 +2389,7 @@ api.getProblemTypes = function(db){
   return db.collection('problem_types').get().then(function(snap){
     var items = docsToArr(snap).sort(function(a,b){ return (a.order||0)-(b.order||0) || (a.createdAt||'')<(b.createdAt||'') ? -1 : 1; });
     // source: 'ai'(AI가 지어낸 이름) / 'mathflat'(매쓰플랫 PDF에서 그대로 읽음) / ''(선생님이 직접 입력)
-    return { types: items.map(function(r){ return { id:r.id, name:r.name||'', group:r.group||'', source:r.source||'' }; }) };
+    return { types: items.map(function(r){ return { id:r.id, name:r.name||'', group:r.group||'', source:r.source||'', point:r.point||'', pointBy:r.pointBy||'' }; }) };
   });
 };
 api.addProblemType = function(db, p){
@@ -2443,6 +2443,58 @@ api.updateProblemType = function(db, p){
   if (!name) return Promise.resolve({ success:false, msg:'유형 이름을 입력해주세요.' });
   return db.collection('problem_types').doc(String(p.id)).update({ name:name, group:String(p.group||'').trim() })
     .then(function(){ return { success:true }; }, function(e){ return { success:false, msg:(e&&e.message)||String(e) }; });
+};
+// 유형별 개념 포인트 — 학생 "틀린 문제 다시보기"에 보임. by='ai'면 이미 적힌 것은 절대 덮지 않음(선생님이 고친 글 보호)
+api.setProblemTypePoint = function(db, p){
+  var ref = db.collection('problem_types').doc(String(p.id)), point = String(p.point||'').trim().slice(0,600), ai = p.by==='ai';
+  return (ai ? ref.get().then(function(d){ return d.exists && !d.data().point; }) : Promise.resolve(true)).then(function(ok){
+    return ok ? ref.update({ point:point, pointBy: ai?'ai':'teacher' }).then(function(){ return { success:true }; }) : { success:false, msg:'이미 적혀 있어요.' };
+  }).catch(function(e){ return { success:false, msg:(e&&e.message)||String(e) }; });
+};
+/* === 학생 "틀린 문제 다시보기" (2026-12-28) — 폰으로 본 시험만, 응시가 마감된 뒤에만 === */
+function wrongOf(score, sub){ return score && Array.isArray(score.wrongQuestions) ? score.wrongQuestions : (sub && Array.isArray(sub.selfWrongQuestions) ? sub.selfWrongQuestions : null); }
+function myExamRecords(db, sid){
+  return Promise.all([ db.collection('exam_submissions').where('studentId','==',sid).get(), db.collection('scores').where('studentId','==',sid).get() ]).then(function(r){
+    var subs = {}, scores = {};
+    r[0].forEach(function(d){ subs[d.data().examId] = d.data(); });
+    r[1].forEach(function(d){ scores[d.data().examId] = d.data(); });
+    return { subs:subs, scores:scores };
+  });
+}
+api.getMyWrongReview = function(db, p){
+  return myExamRecords(db, String(p.studentId)).then(function(R){
+    return Promise.all(Object.keys(R.subs).map(function(eid){
+      var wrong = wrongOf(R.scores[eid], R.subs[eid]);
+      if (!wrong) return null;
+      return db.collection('exams').doc(eid).get().then(function(d){
+        if (!d.exists || d.data().submitOpen===true) return null;
+        var ex = d.data();
+        return db.collection('sessions').doc(String(ex.sessionId||R.subs[eid].sessionId||'-')).get().catch(function(){ return null; }).then(function(s){
+          s = s && s.exists ? s.data() : {};
+          return { examId:eid, name:ex.name||'시험', date:s.date||'', count:Number(ex.questionCount||0), wrong:wrong.length };
+        });
+      });
+    }));
+  }).then(function(l){ return { success:true, exams:l.filter(Boolean).sort(function(a,b){ return a.date<b.date?1:a.date>b.date?-1:0; }) }; });
+};
+api.getMyWrongDetail = function(db, p){
+  var eid = String(p.examId);
+  return Promise.all([ myExamRecords(db, String(p.studentId)), db.collection('exams').doc(eid).get(), db.collection('problem_types').get().catch(function(){ return null; }) ]).then(function(r){
+    var sub = r[0].subs[eid], ex = r[1].exists && r[1].data();
+    if (!sub || !ex) return { success:false, msg:'시험 기록을 찾지 못했어요.' };
+    if (ex.submitOpen===true) return { success:false, msg:'아직 응시 중인 시험이에요. 마감된 뒤에 볼 수 있어요.' };
+    return db.collection('exam_keys').doc(eid).get().then(function(k){
+      var key = {}, points = {}, norm = function(s){ return String(s||'').replace(/[\s·ㆍ・()（）\[\],，\/\-]/g,'').toLowerCase(); };
+      ((k.exists && k.data().answerKey)||[]).forEach(function(a){ key[a.q] = a; });
+      if (r[2]) r[2].forEach(function(d){ var t = d.data(); if (t.point) points[norm(t.name)] = t.point; });
+      var ans = sub.answers||{};
+      return { success:true, name:ex.name||'시험', items:(wrongOf(r[0].scores[eid], sub)||[]).slice().sort(function(a,b){ return a-b; }).map(function(q){
+        var a = key[q]||{}, cat = (ex.questionCategories||[])[q-1] || a.category || (ex.setOTypes||[])[q-1] || '';
+        if (cat==='?') cat = '';
+        return { q:q, mine: ans[q]==null?'':ans[q], correct: a.correct==null?[]:[].concat(a.correct), type:a.type||'mc', category:cat, point:points[norm(cat)]||'', img:q<=Number(ex.setO||0), sol:q<=Number(ex.setS||0) };
+      }) };
+    });
+  });
 };
 api.deleteProblemType = function(db, p){
   return db.collection('problem_types').doc(String(p.id)).delete()
@@ -3996,7 +4048,7 @@ window.fetch = function(url, opts){
       var postAction = bodyObj.action || '';
       // 파일 업로드(uploadFile)와 알림톡 발송(sendAlimtalk)만 진짜 Apps Script로 통과
       // (외부에서 이 주소를 직접 호출해 알림톡을 무단 발송/파일을 무단 업로드하지 못하도록 앱 전용 토큰을 자동으로 붙여서 보냄)
-      if (postAction === 'uploadFile' || postAction === 'sendAlimtalk' || postAction === 'getFileBase64' || postAction === 'aiDraftAnswer' || postAction === 'aiNoteImage' || postAction === 'aiHwVideo' || postAction === 'aiReadAnswerKey' || postAction === 'aiClassifyExam' || !postAction) {
+      if (postAction === 'uploadFile' || postAction === 'sendAlimtalk' || postAction === 'getFileBase64' || postAction === 'aiDraftAnswer' || postAction === 'aiNoteImage' || postAction === 'aiHwVideo' || postAction === 'aiReadAnswerKey' || postAction === 'aiClassifyExam' || postAction === 'aiConceptPoints' || !postAction) {
         if (postAction) {
           bodyObj.appToken = APP_SHARED_TOKEN;
           opts = Object.assign({}, opts, { body: JSON.stringify(bodyObj) });

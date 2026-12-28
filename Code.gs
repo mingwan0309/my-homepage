@@ -15,6 +15,7 @@ function doPost(e) {
     if (data.action === 'aiHwVideo') return json(aiHwVideo(data));
     if (data.action === 'aiReadAnswerKey') return json(aiReadAnswerKey(data));
     if (data.action === 'aiClassifyExam') return json(aiClassifyExam(data));
+    if (data.action === 'aiConceptPoints') return json(aiConceptPoints(data));
     if (data.action === 'getFileBase64') {
       // 큰 파일(수 MB)을 한 번에 통째로 응답하면 Apps Script가 내부적으로
       // script.googleusercontent.com 으로 리다이렉트시키는데, 이 리다이렉트가
@@ -2695,6 +2696,49 @@ function aiReadAnswerKey(data) {
 // session.html 답안 등록 창의 "🏷 시험지 올려서 유형 붙이기"가 호출. 선생님이 관리 페이지에 등록한 유형 이름 목록(types)을
 // 그대로 넘겨주면 Gemini가 문항마다 그 목록 중 하나를 골라 [{q, category}]로 돌려줌. 목록에 없는 이름은 클라이언트가 버림.
 // 학생별 "자주 틀리는 유형" 집계용이라 정답을 만들거나 풀지 않음 — 유형만 붙임.
+// ── 유형별 개념 포인트 (2026-12-28) ── 학생 "틀린 문제 다시보기"에 붙는 짧은 개념 정리.
+// 글만 주고받고, 유형마다 한 번만 만들어 홈페이지가 problem_types.point에 저장하므로 비용이 거의 안 든다.
+var AI_CONCEPT_SYSTEM = [
+  '너는 한국 고등학교 수학 선생님이다. 문제 유형 이름을 보고, 그 유형을 틀린 학생이 다시 봐야 할 개념 포인트를 쓴다.',
+  '유형마다 2~3줄, 전체 130자 이내. 첫 줄은 꼭 알아야 할 정의나 공식, 다음 줄은 푸는 순서나 자주 하는 실수.',
+  '줄은 \\n으로 나눈다. 인사말·격려·번호·마크다운·LaTeX 금지. 수식은 x², √2, ≤, ∈, ⊂, a/b 같은 일반 글자로 쓴다.',
+  '공식은 반드시 정확해야 한다. 유형 이름만으로 무엇인지 확실하지 않으면 추측하지 말고 point를 빈 문자열로 둔다.',
+  '출력은 반드시 JSON 배열 하나만: [{"i":1,"point":"..."},{"i":2,"point":"..."}]. i는 주어진 번호 그대로.'
+].join('\n');
+function aiConceptPoints(data) {
+  var apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!apiKey) return { success: false, msg: 'GEMINI_API_KEY가 Apps Script 스크립트 속성에 없어요.' };
+  var types = (Array.isArray(data.types) ? data.types : []).slice(0, 15);
+  if (!types.length) return { success: false, msg: '유형이 비어 있어요.' };
+  var text = types.map(function(t, i){ return (i + 1) + '. ' + String(t.name || '').slice(0, 80) + (t.group ? ' (단원: ' + String(t.group).slice(0, 40) + ')' : ''); }).join('\n');
+  var models = aiGeminiModelCandidates(apiKey), lastErr = '';
+  for (var i = 0; i < models.length; i++) {
+    try {
+      var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent', {
+        method: 'POST',
+        headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+        payload: JSON.stringify({
+          system_instruction: { parts: [{ text: AI_CONCEPT_SYSTEM }] },
+          contents: [{ role: 'user', parts: [{ text: text }] }],
+          generationConfig: { maxOutputTokens: 12000, temperature: 0, responseMimeType: 'application/json' }
+        }),
+        muteHttpExceptions: true
+      });
+      var code = res.getResponseCode(), body = {};
+      try { body = JSON.parse(res.getContentText()); } catch (e) {}
+      if (code !== 200) { lastErr = models[i] + ': ' + ((body.error && body.error.message) || ('HTTP ' + code)); continue; }
+      var out = ((((body.candidates || [])[0] || {}).content || {}).parts || []).filter(function(pt){ return pt.text && !pt.thought; }).map(function(pt){ return pt.text; }).join('');
+      var m = out.match(/\[[\s\S]*\]/);
+      if (!m) { lastErr = models[i] + ': JSON 배열을 못 찾음'; continue; }
+      var items = JSON.parse(m[0]).map(function(r){ return { i: parseInt(r && r.i, 10), point: String((r && r.point) || '').trim().slice(0, 400) }; })
+        .filter(function(r){ return r.i >= 1 && r.i <= types.length && r.point; });
+      if (!items.length) { lastErr = models[i] + ': 내용 없음'; continue; }
+      return { success: true, items: items, model: models[i] };
+    } catch (e) { lastErr = models[i] + ': ' + e; }
+  }
+  return { success: false, msg: 'AI 개념 포인트 실패 — ' + lastErr };
+}
+
 var AI_CLASSIFY_SYSTEM = [
   '너는 수학 시험지를 보고 각 문항이 어떤 유형인지 분류하는 도우미다.',
   '문제를 풀지 마라. 각 문항이 어떤 유형인지만 고른다.',
