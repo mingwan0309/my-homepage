@@ -13,6 +13,13 @@
 html,body{overflow-x:hidden;}
 body{font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;background:#f1f5f9;color:#1e293b;line-height:1.5;}
 [hidden]{display:none!important;}
+.hello{max-width:960px;margin:0 auto;min-height:100vh;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:44px;padding:32px 20px;}
+.hello-photo{width:100%;height:auto;border-radius:18px;display:block;}
+.hello h1{font-size:36px;font-weight:900;letter-spacing:-.5px;}
+.hello-sub{font-size:17px;color:#475569;margin-top:4px;}
+.hello ul{list-style:none;margin-top:22px;border-top:1px solid #cbd5e1;}
+.hello li{padding:11px 0;border-bottom:1px solid #cbd5e1;font-size:16px;font-weight:600;}
+.hello .send{margin-top:24px;}
 .top{background:#1b3583;color:#fff;padding:36px 20px 76px;}
 .top-in,.wrap{max-width:720px;margin:0 auto;}
 .top img{height:38px;width:auto;background:#fff;border-radius:8px;padding:4px 8px;display:block;margin-bottom:20px;}
@@ -56,6 +63,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
 .done{text-align:center;padding:52px 24px;}
 .done h2{font-size:22px;margin-bottom:10px;}
 @media(max-width:768px){
+  .hello{display:block;padding:0 0 96px;min-height:0;}
+  .hello-photo{border-radius:0;height:42vh;height:42svh;object-fit:cover;object-position:50% 14%;}
+  .hello-in{padding:18px 20px 0;}
+  .hello ul{margin-top:14px;}
+  .hello li{padding:9px 0;}
+  .hello h1{font-size:29px;}
+  .hello .send{position:fixed;left:16px;right:16px;bottom:max(16px,env(safe-area-inset-bottom));width:auto;margin:0;z-index:5;}
   .top{padding:26px 20px 70px;}
   .top h1{font-size:25px;}
   .card{padding:20px 16px;}
@@ -67,6 +81,16 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
 </style>
 </head>
 <body>
+<div class="hello" id="hello">
+  <img class="hello-photo" src="teacher.jpg" alt="김민관 선생님" width="900" height="1125">
+  <div class="hello-in">
+    <h1>김민관 수학</h1>
+    <p class="hello-sub">함께할 조교 선생님을 찾습니다</p>
+    <ul id="career-list"></ul>
+    <button type="button" class="send" id="go">이력서 제출</button>
+  </div>
+</div>
+<div id="apply" hidden>
 <div class="top"><div class="top-in">
   <img src="logo.png" alt="김민관 수학">
   <h1>조교 지원서</h1>
@@ -157,12 +181,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
   </div>
 
   <div class="msg" id="msg" role="alert" hidden></div>
-  <button class="send" id="send" type="submit">지원서 제출하기</button>
+  <button class="send" id="send" type="submit">이력서 제출하기</button>
 </form>
 
 <div class="card done" id="done" hidden>
   <h2>지원서가 제출됐어요</h2>
   <p>확인 후 적어주신 연락처로 연락드리겠습니다.</p>
+</div>
 </div>
 </div>
 
@@ -174,6 +199,15 @@ var FIELDS = ['name','age','phone','area','school','major','schoolState','highSc
 var NEED = { name:'이름', age:'나이', phone:'연락처', school:'대학교', major:'학과', schoolState:'학년 / 상태', csatMath:'수능 수학 등급', gpaMath:'내신 수학 평균', startDate:'시작 가능일', period:'근무 가능 기간' };
 var photo = '', picked = {}, lastTime = ['18:00','22:00'], dirty = false, sent = false;
 function $(id){ return document.getElementById(id); }
+
+// 첫 화면에 보이는 선생님 이력. 한 줄에 하나씩. 비어 있으면 목록이 안 보임
+var CAREER = ['現 사과나무학원 대표강사', '前 메가스터디 목동 러셀', '前 목동 삽자루수학학원', '前 스카이에듀 온라인강사'];
+CAREER.forEach(function(t){ var li = document.createElement('li'); li.textContent = t; $('career-list').appendChild(li); });
+$('career-list').hidden = !CAREER.length;
+// 뒤로 가기를 누르면 사이트를 나가지 않고 첫 화면으로 돌아가게 함(쓰던 내용은 그대로 남음)
+function showView(){ var on = location.hash === '#apply'; $('hello').hidden = on; $('apply').hidden = !on; window.scrollTo(0,0); }
+$('go').onclick = function(){ location.hash = 'apply'; };
+window.addEventListener('hashchange', showView); showView();
 
 document.querySelectorAll('[data-grade]').forEach(function(s){
   s.add(new Option('선택',''));
@@ -268,7 +302,7 @@ $('form').onsubmit = function(e){
     clearTimeout(slow);
     sent = true; $('form').hidden = true; $('done').hidden = false; window.scrollTo(0,0);
   }).catch(function(err){
-    clearTimeout(slow); btn.disabled = false; btn.textContent = '지원서 제출하기';
+    clearTimeout(slow); btn.disabled = false; btn.textContent = '이력서 제출하기';
     showMsg('제출하지 못했어요. 적은 내용은 그대로 있으니 잠시 뒤 다시 눌러주세요.'+(err.message ? ' ('+err.message.slice(0,60)+')' : ''));
   });
 };
