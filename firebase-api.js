@@ -1507,19 +1507,20 @@ api.getWrongBank = function(db, p){
         return Promise.all(Object.keys(sid).map(function(id){ return db.collection('sessions').doc(id).get(); })).then(function(ss){
           var sd={}; ss.forEach(function(d){ if (d.exists) sd[d.id]=dashDate(d.data().date); });
           return { students: rows.map(function(r){
-            var items=[], none=0, absent=0;
+            var items=[], none=0, absent=0, tests=[];
             r.sc.forEach(function(s){
               var e=ex[s.examId]; if (!e) return; var date=sd[e.sessionId]||'';
               var st=wrongStatus(s, r.sb[s.examId], date), day=byTaken?st.date:date;
               if (day<from || day>to) return;
               if (st.full) { absent++; return; }
+              if (!st.unknown) tests.push(String(s.examId)); // 문항별 '몇 명 중 몇 명'을 셀 때 씀(틀린 번호 기록이 없는 채점은 뺌)
               st.wrong.forEach(function(q){
                 if (!(Number(e.setO||0)+Number(e.setA||0)+Number(e.setB||0))) none++;
                 items.push({ examId:String(s.examId), examName:e.name||'시험', date:day, q:q, type:(e.questionCategories||[])[q-1]||'', setO:Number(e.setO||0), setA:Number(e.setA||0), setB:Number(e.setB||0) });
               });
             });
             items.sort(function(a,b){ return a.type.localeCompare(b.type,'ko') || (a.date<b.date?-1:a.date>b.date?1:a.q-b.q); });
-            return { studentId:r.t._docId, name:r.t.name||'', items:items, noFile:none, absent:absent };
+            return { studentId:r.t._docId, name:r.t.name||'', items:items, noFile:none, absent:absent, tests:tests };
           }).sort(function(a,b){ return a.name.localeCompare(b.name,'ko'); }) };
         });
       });

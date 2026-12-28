@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=79"></script>
+<script src="firebase-api.js?v=80"></script>
 <script src="wrong-sheet.js?v=1"></script>
 <script src="mathterm-game.js?v=2"></script>
 <style>
@@ -542,6 +542,20 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
           <select id="wsh-set" class="wsh-in wsh-f" onchange="wshRenderBank()"><option value="A">변형 1차로 뽑기</option><option value="B">변형 2차로 뽑기</option><option value="O">원본(틀린 그 문제)으로 뽑기</option></select>
         </div>
         <div id="wsh-bank" style="margin-top:10px;"></div>
+      </div>
+      <div class="card" id="wsh-top" style="display:none;">
+        <div style="font-size:16px;font-weight:800;margin-bottom:4px;">🔥 많이 틀린 문항</div>
+        <div class="wsh-sub" style="margin-bottom:10px;"><b id="wsh-top-when" style="color:#1d4ed8;"></b> 기준이에요. 반과 기간은 맨 위에서 바꿔요. 고른 문항은 반 전체용 시험지 한 부로 나와요.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <button class="wsh-in wsh-tab wsh-tv" data-v="unit" onclick="wshTopView('unit')">단원별</button>
+          <button class="wsh-in wsh-tab wsh-tv" data-v="exam" onclick="wshTopView('exam')">시험별</button>
+          <button class="wsh-in wsh-tab wsh-tv" data-v="all" onclick="wshTopView('all')">전체 순위</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <select id="wsh-top-min" class="wsh-in wsh-f" onchange="wshRenderTop()"><option value="1">1명이라도 틀린 문항</option><option value="2" selected>2명 이상 틀린 문항</option><option value="3">3명 이상 틀린 문항</option><option value="5">5명 이상 틀린 문항</option></select>
+          <select id="wsh-top-set" class="wsh-in wsh-f" onchange="wshRenderTop()"><option value="O">원본(틀린 그 문제)으로 뽑기</option><option value="A">변형 1차로 뽑기</option><option value="B">변형 2차로 뽑기</option></select>
+        </div>
+        <div id="wsh-top-list" style="margin-top:10px;"></div>
       </div>
       <div class="card">
         <div style="font-size:16px;font-weight:800;margin-bottom:4px;">📅 2주 된 시험 — 변형 2차 숙제</div>
@@ -2111,7 +2125,7 @@ function wshBankBar(){
 }
 async function wshLoadBank(){
   var cid=document.getElementById('wsh-class').value, el=document.getElementById('wsh-bank'), map=document.getElementById('wsh-map'), seq=++wshBankSeq;
-  el.innerHTML=''; map.innerHTML=''; wshBank=[]; document.getElementById('wsh-setrow').style.display='none';
+  el.innerHTML=''; map.innerHTML=''; wshBank=[]; wshTopOff={}; document.getElementById('wsh-top').style.display='none'; document.getElementById('wsh-setrow').style.display='none';
   if(!cid) return;
   map.innerHTML='<div class="wsh-sub">불러오는 중...</div>';
   var g=wshBankRange(), r, t;
@@ -2127,7 +2141,7 @@ async function wshLoadBank(){
   wshTypes={}; (t.types||[]).forEach(function(x){ wshTypes[x.name]=x; });
   wshBank=r.students;
   if(!wshBank.length){ map.innerHTML='<div class="wsh-sub">이 반에 학생이 없어요.</div>'; return; }
-  wshRenderMap(); wshRenderBank();
+  wshRenderMap(); wshRenderBank(); wshRenderTop();
 }
 // 세로=단원·유형, 가로=학생, 칸=틀린 개수
 var wshMapTypes=[];
@@ -2160,7 +2174,7 @@ async function wshSetUnit(k){
   var q=t?'updateProblemType&id='+encodeURIComponent(t.id):'addProblemType';
   var r=await fetch(SU+'?action='+q+'&name='+encodeURIComponent(name)+'&group='+encodeURIComponent(u)).then(function(r){return r.json();});
   if(!r||!r.success){ alert('저장하지 못했어요. '+((r&&r.msg)||'')); return; }
-  wshTypes[name]=Object.assign({name:name},t,{id:t?t.id:r.id,group:u}); wshRenderMap();
+  wshTypes[name]=Object.assign({name:name},t,{id:t?t.id:r.id,group:u}); wshRenderMap(); wshRenderTop();
 }
 function wshRenderBank(){
   var el=document.getElementById('wsh-bank'), set=document.getElementById('wsh-set').value, any=wshBank.some(function(s){return s.items.length||s.absent;});
@@ -2172,6 +2186,57 @@ function wshRenderBank(){
       +(no?'<span style="font-size:12px;color:#b45309;">'+no+'개는 '+mkWS.SET_NAME[set]+' 파일이 없어요</span>':'')
       +(s.absent?'<span style="font-size:12px;color:#64748b;">안 본 시험 '+s.absent+'개</span>':'')+'</label>';
   }).join('')+'<button class="wsh-go" onclick="wshPrintBank(this)">🖨 선택한 학생 시험지 만들기</button><div class="wsh-sub" style="margin-top:8px;">파일이 없다고 나오면 그 시험 화면의 "틀린 문제 변형 시험지" 칸에 매쓰플랫 PDF를 올려주세요.</div>';
+}
+// ── 많이 틀린 문항 (2026-12-28) — 위에서 불러온 wshBank를 문항 기준으로 다시 묶음(추가 조회 없음) ──
+var wshTopMode='unit', wshTopOff={}, wshTopRows=[];
+function wshTopView(v){ wshTopMode=v; wshRenderTop(); }
+function wshTopData(){
+  var took={}, by={};
+  wshBank.forEach(function(s){
+    (s.tests||[]).forEach(function(e){ took[e]=(took[e]||0)+1; });
+    s.items.forEach(function(x){
+      var k=x.examId+'_'+x.q, r=by[k]||(by[k]=Object.assign({},x,{key:k,names:[]}));
+      if(x.date<r.date) r.date=x.date; // 늦게 본 학생이 있으면 가장 먼저 본 날로 표시
+      r.names.push(s.name);
+    });
+  });
+  return Object.keys(by).map(function(k){ var r=by[k]; r.n=r.names.length; r.total=Math.max(took[r.examId]||0,r.n); r.unit=wshUnit(r.type); return r; })
+    .sort(function(a,b){ return b.n-a.n || b.n/b.total-a.n/a.total || (a.date<b.date?1:a.date>b.date?-1:0) || a.examName.localeCompare(b.examName,'ko') || a.q-b.q; });
+}
+function wshRenderTop(){
+  var box=document.getElementById('wsh-top'), el=document.getElementById('wsh-top-list'), min=Number(document.getElementById('wsh-top-min').value), set=document.getElementById('wsh-top-set').value, g=wshBankRange();
+  var all=wshTopData(); box.style.display=all.length?'':'none'; if(!all.length) return;
+  document.getElementById('wsh-top-when').textContent=document.getElementById('wsh-class').selectedOptions[0].textContent+' · '+(wshBankMode==='week'?wshShort(g[0])+' ~ '+wshShort(g[1]):'기간 전체');
+  document.querySelectorAll('.wsh-tv').forEach(function(b){ b.classList.toggle('on',b.dataset.v===wshTopMode); });
+  var rows=all.filter(function(r){ return r.n>=min; }), groups=[], at={};
+  if(!rows.length){ wshTopRows=[]; el.innerHTML='<div class="wsh-sub" style="padding:10px 0;">'+min+'명 이상 틀린 문항이 없어요. 위에서 "1명이라도 틀린 문항"으로 바꿔보세요.</div>'; return; }
+  rows.forEach(function(r){
+    var k=wshTopMode==='unit'?r.unit:wshTopMode==='exam'?r.examId:'', G=at[k];
+    if(!G){ G=at[k]={name:wshTopMode==='unit'?'📘 '+r.unit:wshTopMode==='exam'?'📝 '+wshShort(r.date)+' '+r.examName:'',rows:[]}; groups.push(G); }
+    G.rows.push(r);
+  });
+  wshTopRows=[];
+  el.innerHTML=groups.map(function(G){
+    return (G.name?'<div style="background:#eef3ff;color:#1e3a8a;font-weight:800;font-size:14px;border-radius:8px;padding:9px 10px;margin-top:12px;">'+escHtml(G.name)+'</div>':'')
+      +G.rows.map(function(r){
+        var i=wshTopRows.push(r)-1, ok=r['set'+set]>=r.q;
+        return '<label class="wsh-row" style="flex-wrap:nowrap;align-items:flex-start;"><input type="checkbox" class="wsh-top-chk" data-i="'+i+'" onchange="wshTopTick(this)" '+(!ok?'disabled':wshTopOff[r.key]?'':'checked')+'>'
+          +'<span style="flex:1;min-width:0;word-break:keep-all;overflow-wrap:anywhere;"><b>'+(wshTopMode==='exam'?'':escHtml(wshShort(r.date)+' '+r.examName)+' ')+r.q+'번</b> <span style="font-size:13px;color:#475569;">'+escHtml(r.type||'유형 없음')+'</span>'
+          +'<span style="display:block;font-size:12px;color:#64748b;margin-top:2px;">'+escHtml(r.names.join(', '))+'</span>'
+          +(ok?'':'<span style="display:block;font-size:12px;color:#b45309;">'+mkWS.SET_NAME[set]+' 파일이 없어요</span>')+'</span>'
+          +'<b style="white-space:nowrap;color:'+(r.n/r.total>=0.5?'#dc2626':'#b45309')+';">'+r.total+'명 중 '+r.n+'명</b></label>';
+      }).join('');
+  }).join('')+'<button class="wsh-go" onclick="wshPrintTop(this)">🖨 고른 문항 시험지 만들기</button>';
+}
+function wshTopTick(c){ var k=wshTopRows[Number(c.dataset.i)].key; if(c.checked) delete wshTopOff[k]; else wshTopOff[k]=1; }
+function wshPrintTop(btn){
+  var set=document.getElementById('wsh-top-set').value, cls=document.getElementById('wsh-class').selectedOptions[0].textContent, wk=wshBankMode==='week', g=wshBankRange(), n=0;
+  var items=Array.from(document.querySelectorAll('.wsh-top-chk:checked')).map(function(c){
+    var r=wshTopRows[Number(c.dataset.i)];
+    return { examId:r.examId, set:set, q:r.q, label:++n, caption:wshShort(r.date)+' '+r.examName+' '+r.q+'번'+(r.type?' · '+r.type:'') };
+  });
+  if(!items.length){ alert('뽑을 문항을 하나 이상 골라주세요.\n체크가 안 되는 문항은 그 시험에 '+mkWS.SET_NAME[set]+' PDF를 먼저 올려야 해요.'); return; }
+  wshMake(btn, [{ name:cls, title:(wk?wshShort(g[0])+' ~ '+wshShort(g[1])+' ':'')+'많이 틀린 문제', sub:items.length+'문제 · '+mkWS.SET_NAME[set], items:items }], '많이틀린문항_'+(wk?g[0]+'_':'')+cls+'.pdf');
 }
 function wshPrintBank(btn){
   var set=document.getElementById('wsh-set').value, cls=document.getElementById('wsh-class').selectedOptions[0].textContent, wk=wshBankMode==='week', g=wshBankRange();
