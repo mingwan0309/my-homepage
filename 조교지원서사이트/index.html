@@ -126,7 +126,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
     </div>
     <div class="row">
       <div class="f"><label for="schoolState">학년 / 상태 <span class="req">*</span></label>
-        <select id="schoolState"><option value="">선택</option><option>1학년 재학</option><option>2학년 재학</option><option>3학년 재학</option><option>4학년 재학</option><option>5학년 이상 재학</option><option>휴학</option><option>졸업 예정</option><option>졸업</option><option>대학원</option><option>입학 예정</option><option>기타</option></select></div>
+        <select id="schoolState"><option value="">선택</option><option>입학 예정</option><option>1학년 재학</option><option>2학년 재학</option><option>3학년 재학</option><option>4학년 재학</option><option>5학년 이상 재학</option><option>휴학</option><option>졸업 예정</option><option>졸업</option><option>대학원</option><option>기타</option></select></div>
+      <div class="f"><label for="admission">입학 전형 <span class="req">*</span></label>
+        <select id="admission"><option value="">선택</option><option>수시</option><option>논술전형</option><option>정시</option><option>편입</option><option>기타</option></select></div>
+    </div>
+    <div class="row one">
       <div class="f"><label for="highSchool">출신 고등학교</label><input type="text" id="highSchool" maxlength="60"></div>
     </div>
   </div>
@@ -195,8 +199,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
 firebase.initializeApp({ apiKey:'AIzaSyCJR-nKFY9qNxMma-dj_7x3FB1BwEDzkRY', authDomain:'mkmath-54f5d.firebaseapp.com', projectId:'mkmath-54f5d', appId:'1:238083527582:web:bdcc88f52ccaae85563c8f' });
 var db = firebase.firestore().collection('ta_applications');
 var DAYS = ['월','화','수','목','금','토','일'];
-var FIELDS = ['name','age','phone','area','school','major','schoolState','highSchool','csatYear','csatMath','csatMathSel','gpaMath','gpaAll','startDate','period','timeNote','career','intro'];
-var NEED = { name:'이름', age:'나이', phone:'연락처', school:'대학교', major:'학과', schoolState:'학년 / 상태', csatMath:'수능 수학 등급', gpaMath:'내신 수학 평균', startDate:'시작 가능일', period:'근무 가능 기간' };
+var FIELDS = ['name','age','phone','area','school','major','schoolState','admission','highSchool','csatYear','csatMath','csatMathSel','gpaMath','gpaAll','startDate','period','timeNote','career','intro'];
+var NEED = { name:'이름', age:'나이', phone:'연락처', school:'대학교', major:'학과', schoolState:'학년 / 상태', admission:'입학 전형', csatMath:'수능 수학 등급', gpaMath:'내신 수학 평균', startDate:'시작 가능일', period:'근무 가능 기간' };
 var photo = '', picked = {}, lastTime = ['18:00','22:00'], dirty = false, sent = false;
 function $(id){ return document.getElementById(id); }
 
@@ -291,6 +295,8 @@ $('form').onsubmit = function(e){
   on.forEach(function(d){ if (picked[d][0] >= picked[d][1]) document.querySelectorAll('.time[data-day="'+d+'"] select').forEach(function(s,i){ if (i) bad(s, d+'요일 끝 시간'); else s.classList.add('bad'); }); });
   if (!$('agree').checked) bad($('agree-row'), '개인정보 동의');
   if (miss.length) { showMsg('확인해주세요: '+miss.join(', ')); first.scrollIntoView({ block:'center', behavior:'smooth' }); return; }
+  // 전형은 학년/상태 뒤에 붙여 저장(Firebase 규칙이 새 칸 이름을 받지 않음. 합쳐서 20자 이내여야 함)
+  p.schoolState += ' · ' + p.admission; delete p.admission;
 
   showMsg('');
   p.days = on.map(function(d){ return d+' '+picked[d][0]+'~'+picked[d][1]; }).join(', ');
