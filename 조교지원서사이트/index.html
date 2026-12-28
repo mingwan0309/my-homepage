@@ -30,6 +30,8 @@ body{font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic 
 .req{color:#dc2626;}
 input[type=text],input[type=tel],input[type=number],input[type=date],select,textarea{width:100%;min-width:0;min-height:48px;padding:11px 13px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:16px;font-family:inherit;color:#1e293b;background:#fff;}
 textarea{resize:vertical;min-height:120px;line-height:1.6;}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;height:48px;}
+input[type=date]::-webkit-date-and-time-value{text-align:left;}
 input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15);}
 .bad{border-color:#dc2626!important;background:#fef2f2!important;}
 .who{display:grid;grid-template-columns:150px 1fr;gap:22px;}
@@ -111,14 +113,6 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
       <div class="f"><label for="csatMath">수학 <span class="req">*</span></label><select id="csatMath" data-grade="미응시"></select></div>
       <div class="f"><label for="csatMathSel">수학 선택과목</label><select id="csatMathSel"><option value="">선택</option><option>미적분</option><option>기하</option><option>확률과 통계</option><option>가형</option><option>나형</option></select></div>
     </div>
-    <div class="row">
-      <div class="f"><label for="csatKor">국어</label><select id="csatKor" data-grade="미응시"></select></div>
-      <div class="f"><label for="csatEng">영어</label><select id="csatEng" data-grade="미응시"></select></div>
-    </div>
-    <div class="row">
-      <div class="f"><label for="csatTam1">탐구 1</label><select id="csatTam1" data-grade="미응시"></select></div>
-      <div class="f"><label for="csatTam2">탐구 2</label><select id="csatTam2" data-grade="미응시"></select></div>
-    </div>
     <div class="row one"><div class="f"><label for="csatYear">응시 학년도</label><input type="text" id="csatYear" maxlength="20" placeholder="예: 2026학년도"></div></div>
   </div>
 
@@ -133,7 +127,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
 
   <div class="card">
     <h2>근무 가능 시간</h2>
-    <div class="row">
+    <div class="row one">
       <div class="f"><label for="startDate">시작 가능일 <span class="req">*</span></label><input type="date" id="startDate"></div>
       <div class="f"><label for="period">근무 가능 기간 <span class="req">*</span></label>
         <select id="period"><option value="">선택</option><option>3개월 미만</option><option>3개월 이상</option><option>6개월 이상</option><option>1년 이상</option><option>2년 이상</option></select></div>
@@ -176,7 +170,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
 firebase.initializeApp({ apiKey:'AIzaSyCJR-nKFY9qNxMma-dj_7x3FB1BwEDzkRY', authDomain:'mkmath-54f5d.firebaseapp.com', projectId:'mkmath-54f5d', appId:'1:238083527582:web:bdcc88f52ccaae85563c8f' });
 var db = firebase.firestore().collection('ta_applications');
 var DAYS = ['월','화','수','목','금','토','일'];
-var FIELDS = ['name','age','phone','area','school','major','schoolState','highSchool','csatYear','csatMath','csatMathSel','csatKor','csatEng','csatTam1','csatTam2','gpaMath','gpaAll','startDate','period','timeNote','career','intro'];
+var FIELDS = ['name','age','phone','area','school','major','schoolState','highSchool','csatYear','csatMath','csatMathSel','gpaMath','gpaAll','startDate','period','timeNote','career','intro'];
 var NEED = { name:'이름', age:'나이', phone:'연락처', school:'대학교', major:'학과', schoolState:'학년 / 상태', csatMath:'수능 수학 등급', gpaMath:'내신 수학 평균', startDate:'시작 가능일', period:'근무 가능 기간' };
 var photo = '', picked = {}, lastTime = ['18:00','22:00'], dirty = false, sent = false;
 function $(id){ return document.getElementById(id); }
@@ -249,6 +243,8 @@ $('form').onsubmit = function(e){
   function bad(el, label){ el.classList.add('bad'); miss.push(label); if (!first) first = el; }
   var p = { photo:photo, status:'new' };
   FIELDS.forEach(function(k){ p[k] = $(k).value.trim(); });
+  // 화면에서 뺀 칸. Firebase 규칙이 이 이름들을 요구하므로 빈 값으로 보냄(빼면 제출이 거부됨)
+  ['csatKor','csatEng','csatTam1','csatTam2'].forEach(function(k){ p[k] = ''; });
   if (!photo) bad($('photo'), '사진');
   Object.keys(NEED).forEach(function(k){
     var v = p[k], ok = !!v;
