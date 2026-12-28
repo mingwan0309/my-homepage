@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=78"></script>
+<script src="firebase-api.js?v=77"></script>
 <script src="mathterm-game.js?v=2"></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
@@ -347,7 +347,6 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
           <div class="nav-item" onclick="showPage('astguide',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📘</span> 조교 안내</div>
           <div class="nav-item" onclick="showPage('astcheck',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">✅</span> 체크리스트</div>
           <div class="nav-item" onclick="showPage('asttask',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🔔</span> 할 일 알림</div>
-          <div class="nav-item" onclick="showPage('taapply',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📄</span> 조교 지원서 <span id="taa-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:18px;height:18px;border-radius:9px;align-items:center;justify-content:center;padding:0 5px;margin-left:6px;"></span></div>
         </div>
       </div>
       <div class="nav-group">
@@ -422,7 +421,6 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
           <div class="nav-item" onclick="showPage('astguide',this)"><span class="ni">📘</span> 조교 안내</div>
           <div class="nav-item" onclick="showPage('astcheck',this)"><span class="ni">✅</span> 체크리스트</div>
           <div class="nav-item" onclick="showPage('asttask',this)"><span class="ni">🔔</span> 할 일 알림</div>
-          <div class="nav-item" onclick="showPage('taapply',this)"><span class="ni">📄</span> 조교 지원서 <span id="taa-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:18px;height:18px;border-radius:9px;align-items:center;justify-content:center;padding:0 5px;margin-left:6px;"></span></div>
         </div>
       </div>
       <div class="nav-group">
@@ -647,40 +645,6 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div id="hp-list"></div>
       </div>
     </div>
-
-    <!-- 조교 지원서 (2026-12-28 추가, 교사 전용) — apply.html에서 받은 지원서 -->
-    <div id="page-taapply" class="page">
-      <style>
-        .taa-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;}
-        .taa-bar select,.taa-bar button,.taa-bar a{min-height:44px;padding:9px 14px;border:1.5px solid #cbd5e1;border-radius:9px;background:#fff;font-size:14px;font-weight:700;font-family:inherit;color:#334155;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;}
-        .taa-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;}
-        .taa-item{display:flex;gap:14px;text-align:left;background:#fff;border:1.5px solid #e2e8f0;border-radius:14px;padding:14px;cursor:pointer;font-family:inherit;color:#1e293b;width:100%;}
-        .taa-item:hover{border-color:#93c5fd;}
-        .taa-item img{width:78px;height:104px;object-fit:cover;border-radius:9px;background:#f1f5f9;flex-shrink:0;}
-        .taa-item b{font-size:16px;}
-        .taa-item div div{font-size:13px;color:#475569;margin-top:3px;line-height:1.45;overflow-wrap:anywhere;}
-        .taa-st{display:inline-block;font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;margin-left:6px;}
-        #taa-modal .modal{max-width:680px;max-height:90vh;overflow-y:auto;padding:24px;}
-        .taa-head{display:flex;gap:18px;margin-bottom:18px;}
-        .taa-head img{width:135px;height:180px;object-fit:cover;border-radius:10px;background:#f1f5f9;flex-shrink:0;}
-        .taa-dl{display:grid;grid-template-columns:104px 1fr;font-size:14px;margin-bottom:16px;}
-        .taa-dl dt,.taa-dl dd{padding:9px 0;border-top:1px solid #eef2f6;line-height:1.6;}
-        .taa-dl dt{font-weight:700;color:#64748b;}
-        .taa-dl dd{white-space:pre-wrap;overflow-wrap:anywhere;}
-        #taa-status,#taa-memo{width:100%;min-height:46px;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:9px;font-size:16px;font-family:inherit;}
-        @media(max-width:768px){.taa-list{grid-template-columns:1fr;}.taa-head img{width:99px;height:132px;}.taa-dl{grid-template-columns:84px 1fr;}#taa-modal .modal{width:94%;padding:18px;}}
-      </style>
-      <div class="page-header"><div class="page-title">조교 지원서</div></div>
-      <div class="taa-bar">
-        <button type="button" onclick="taaCopyLink()" id="taa-copy" style="background:#2563eb;border-color:#2563eb;color:#fff;">🔗 지원 링크 복사</button>
-        <a href="apply.html" target="_blank" rel="noopener">지원 화면 보기</a>
-        <select id="taa-f-status" onchange="taaRender()" aria-label="상태로 보기"><option value="">전체 상태</option></select>
-        <select id="taa-f-day" onchange="taaRender()" aria-label="가능 요일로 보기"><option value="">전체 요일</option><option value="월">월요일 가능</option><option value="화">화요일 가능</option><option value="수">수요일 가능</option><option value="목">목요일 가능</option><option value="금">금요일 가능</option><option value="토">토요일 가능</option><option value="일">일요일 가능</option></select>
-        <button type="button" id="taa-old" onclick="taaDeleteOld()" style="display:none;color:#dc2626;border-color:#fecaca;"></button>
-      </div>
-      <div id="taa-list"></div>
-    </div>
-    <div class="modal-bg" id="taa-modal" onclick="if(event.target===this)taaClose()"><div class="modal" id="taa-detail"></div></div>
 
     <!-- 학생 -->
     <div id="page-students" class="page">
@@ -1752,13 +1716,12 @@ window.addEventListener('DOMContentLoaded',function(){
     document.getElementById('dashboard').style.display='flex';
     document.getElementById('sb-user').textContent=s.name||s.id;
     var hash = location.hash.replace('#','');
-    var validPages = ['classes','signals','study','students','quiz','clinic','mclinic','hwmanage','activitylog','notice','survey','qna','chat','videos','textbookvideos','assistants','pwchange','reviewmanage','problemtypes','astguide','astcheck','asttask','gamerank','calendar','classpopup','homepopup','taapply'];
+    var validPages = ['classes','signals','study','students','quiz','clinic','mclinic','hwmanage','activitylog','notice','survey','qna','chat','videos','textbookvideos','assistants','pwchange','reviewmanage','problemtypes','astguide','astcheck','asttask','gamerank','calendar','classpopup','homepopup'];
     if(hash && validPages.includes(hash)) { showPage(hash); }
     else { loadClasses(); }
     initChatPage();
     refreshHwNavBadge();
     initActiveAstWidget();
-    refreshTaBadge();
     showClassPopups();
     startMcHourReminderTimer();
     startClinicHourReminderTimer();
@@ -1825,7 +1788,6 @@ function showPage(page,el){
   }
   if(page==='survey') loadSurveys();
   if(page==='asttask') loadAstTaskPage();
-  if(page==='taapply') loadTaApply();
   if(page==='gamerank') loadGameRank();
   if(page==='gamesettings') loadGameSettings();
   if(page==='typinggame') loadTypingSentenceList();
@@ -7030,86 +6992,6 @@ function deleteSchEvent(){
   });
 }
 
-
-// ══════════ 조교 지원서 (2026-12-28 추가) ══════════
-// 로그인 없이 누구나 쓴 글이라 화면에 넣을 땐 반드시 escHtml, 버튼에는 문서 id 대신 목록 번호만 넣을 것(XSS 방지). taa* 접두사.
-var taaList=[], taaCur=null;
-var TAA_ST={ 'new':['새 지원서','#fee2e2','#b91c1c'], seen:['확인함','#e2e8f0','#334155'], interview:['면접','#dbeafe','#1d4ed8'], pass:['합격','#d1fae5','#047857'], fail:['불합격','#f1f5f9','#64748b'] };
-var TAA_KEEP_MONTHS=6; // 지원자에게 안내한 보관 기간(apply.html 동의 문구와 같게)
-function taaBadge(n){ ['taa-badge','taa-badge-m'].forEach(function(id){ var e=document.getElementById(id); if(e){ e.textContent=n; e.style.display=n?'inline-flex':'none'; } }); }
-function refreshTaBadge(){ hpApi({action:'getNewTaCount'}).then(function(r){ if(r&&r.success) taaBadge(r.count); }); }
-function taaSt(k){ var s=TAA_ST[k]||TAA_ST.seen; return '<span class="taa-st" style="background:'+s[1]+';color:'+s[2]+';">'+s[0]+'</span>'; }
-function taaImg(a){ return '<img alt="" '+(/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(a.photo||'')?'src="'+a.photo+'"':'')+'>'; }
-function taaIsOld(a){ var d=new Date(); d.setMonth(d.getMonth()-TAA_KEEP_MONTHS); return String(a.createdAt||'').slice(0,10).replace(/\./g,'-')<d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-function loadTaApply(){
-  var sel=document.getElementById('taa-f-status');
-  if(sel.options.length===1) Object.keys(TAA_ST).forEach(function(k){ sel.add(new Option(TAA_ST[k][0],k)); });
-  if(!taaList.length) document.getElementById('taa-list').textContent='불러오는 중...';
-  return hpApi({action:'getTaApplications'}).then(function(r){
-    if(!r||!r.success){ document.getElementById('taa-list').textContent='불러오지 못했어요. Firebase 규칙(v18)을 게시했는지 확인해주세요.'; return; }
-    taaList=r.list; taaRender();
-  });
-}
-function taaRender(){
-  var st=document.getElementById('taa-f-status').value, day=document.getElementById('taa-f-day').value;
-  var html=taaList.map(function(a,i){
-    if((st&&a.status!==st)||(day&&String(a.days||'').indexOf(day+' ')<0)) return '';
-    return '<button type="button" class="taa-item" onclick="taaOpen('+i+')">'+taaImg(a)+'<div><b>'+escHtml(a.name)+'</b> '+escHtml(a.age)+'세'+taaSt(a.status)
-      +'<div>'+escHtml(a.school)+' '+escHtml(a.major)+' · '+escHtml(a.schoolState)+'</div>'
-      +'<div>수능 수학 '+escHtml(a.csatMath)+' · 내신 수학 '+escHtml(a.gpaMath)+'</div>'
-      +'<div>'+escHtml(a.days)+'</div><div>'+escHtml(a.createdAt)+' 제출</div></div></button>';
-  }).join('');
-  document.getElementById('taa-list').innerHTML=html?'<div class="taa-list">'+html+'</div>':'<div class="card" style="color:#64748b;">'+(taaList.length?'조건에 맞는 지원서가 없어요.':'아직 받은 지원서가 없어요. 위의 "지원 링크 복사"를 눌러 지원자에게 보내주세요.')+'</div>';
-  taaBadge(taaList.filter(function(a){ return a.status==='new'; }).length);
-  var old=taaList.filter(taaIsOld).length, b=document.getElementById('taa-old');
-  b.style.display=old?'':'none'; b.textContent='보관 기간(6개월) 지난 지원서 '+old+'건 삭제';
-}
-function taaOpen(i){
-  var a=taaCur=taaList[i];
-  if(a.status==='new'){ hpApi({action:'updateTaApplication',id:a._docId,status:'seen'}).then(function(r){ if(r&&r.success&&a.status==='new'){ a.status='seen'; taaRender(); var s=document.getElementById('taa-status'); if(s&&taaCur===a&&s.value==='new') s.value='seen'; } }); }
-  var csat=[['국어',a.csatKor],['수학'+(a.csatMathSel?'('+a.csatMathSel+')':''),a.csatMath],['영어',a.csatEng],['탐구1',a.csatTam1],['탐구2',a.csatTam2]].filter(function(x){ return x[1]; }).map(function(x){ return x[0]+' '+x[1]; }).join(' / ');
-  var same=taaList.filter(function(x){ return x!==a&&String(x.phone).replace(/\D/g,'')===String(a.phone).replace(/\D/g,''); }).length;
-  var rows=[['학력',a.school+' '+a.major+'\n'+a.schoolState+(a.highSchool?'\n'+a.highSchool:'')],['수능',(a.csatYear?a.csatYear+'\n':'')+csat],['내신','수학 '+a.gpaMath+(a.gpaAll?' / 전체 '+a.gpaAll:'')],
-    ['근무 기간',a.startDate+'부터 · '+a.period],['요일·시간',String(a.days||'').split(', ').join('\n')+(a.timeNote?'\n'+a.timeNote:'')],['이력',a.career],['하고 싶은 말',a.intro]];
-  document.getElementById('taa-detail').innerHTML='<div class="taa-head">'+taaImg(a)+'<div><h3 style="margin-bottom:6px;font-size:21px;">'+escHtml(a.name)+' <span style="font-size:15px;font-weight:600;">'+escHtml(a.age)+'세</span></h3>'
-    +'<div style="font-size:15px;line-height:1.9;"><a href="tel:'+escHtml(String(a.phone||'').replace(/[^\d+]/g,''))+'" style="color:#2563eb;font-weight:700;">'+escHtml(a.phone)+'</a><br>'+escHtml(a.area)+'</div>'
-    +'<div style="font-size:13px;color:#64748b;margin-top:6px;">'+escHtml(a.createdAt)+' 제출'+(same?'<br>같은 번호로 낸 지원서가 '+same+'건 더 있어요':'')+'</div></div></div>'
-    +'<dl class="taa-dl">'+rows.filter(function(r){ return r[1]; }).map(function(r){ return '<dt>'+r[0]+'</dt><dd>'+escHtml(r[1])+'</dd>'; }).join('')+'</dl>'
-    +'<div class="fg"><label>상태</label><select id="taa-status">'+Object.keys(TAA_ST).map(function(k){ return '<option value="'+k+'"'+(k===a.status?' selected':'')+'>'+TAA_ST[k][0]+'</option>'; }).join('')+'</select></div>'
-    +'<div class="fg"><label>내 메모 (지원자에게 안 보임)</label><textarea id="taa-memo" rows="3">'+escHtml(a.memo)+'</textarea></div>'
-    +'<div class="modal-btns"><button class="btn-red" style="flex:0 0 72px;min-height:46px;" onclick="taaDelete()">삭제</button><button class="btn-cl" onclick="taaClose()">닫기</button><button class="btn-ok" onclick="taaSave()">저장</button></div>';
-  document.getElementById('taa-modal').classList.add('show');
-  document.getElementById('taa-detail').scrollTop=0;
-}
-function taaClose(){ document.getElementById('taa-modal').classList.remove('show'); taaCur=null; }
-function taaSave(){
-  var a=taaCur, st=document.getElementById('taa-status').value, memo=document.getElementById('taa-memo').value.trim();
-  hpApi({action:'updateTaApplication',id:a._docId,status:st,memo:memo}).then(function(r){
-    if(!r||!r.success){ alert('저장하지 못했어요. 다시 눌러주세요.'); return; }
-    a.status=st; a.memo=memo; taaClose(); taaRender();
-  });
-}
-function taaDelete(){
-  var a=taaCur;
-  if(!confirm(a.name+'님의 지원서를 삭제할까요? 되돌릴 수 없어요.')) return;
-  taaRemove([a]);
-}
-function taaDeleteOld(){
-  var old=taaList.filter(taaIsOld);
-  if(!confirm('6개월이 지난 지원서 '+old.length+'건을 삭제할까요? 되돌릴 수 없어요.\n\n'+old.map(function(a){ return a.name; }).join(', '))) return;
-  taaRemove(old);
-}
-function taaRemove(arr){
-  Promise.all(arr.map(function(a){ return hpApi({action:'deleteTaApplication',id:a._docId}); })).then(function(rs){
-    var bad=rs.filter(function(r){ return !r||!r.success; }).length;
-    if(bad) alert(bad+'건을 삭제하지 못했어요.');
-    taaClose(); loadTaApply();
-  });
-}
-function taaCopyLink(){
-  var url=new URL('apply.html',location.href).href, b=document.getElementById('taa-copy');
-  navigator.clipboard.writeText(url).then(function(){ b.textContent='✅ 복사했어요'; setTimeout(function(){ b.textContent='🔗 지원 링크 복사'; },1500); }, function(){ prompt('이 주소를 복사하세요',url); });
-}
 
 // ══════════ 홈페이지 팝업 (2026-10-12 추가) ══════════
 // 홈페이지(index.html) 첫 화면에 방문자 누구에게나 뜨는 팝업. 팝업은 누르면 사라짐.

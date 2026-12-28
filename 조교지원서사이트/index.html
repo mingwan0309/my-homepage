@@ -6,7 +6,8 @@
 <title>조교 지원서 | 김민관 수학</title>
 <meta name="description" content="김민관 수학 조교 지원서">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<script src="firebase-api.js?v=78"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 html,body{overflow-x:hidden;}
@@ -172,7 +173,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-sh
 </div>
 
 <script>
-var API = 'https://script.google.com/macros/s/AKfycbxuC16lPtzh8jcU1dUC2TKUjF7AW33PizaOHEwpTk8Bl5W92B1MQwXHTzBBgBMDRQZS/exec';
+firebase.initializeApp({ apiKey:'AIzaSyCJR-nKFY9qNxMma-dj_7x3FB1BwEDzkRY', authDomain:'mkmath-54f5d.firebaseapp.com', projectId:'mkmath-54f5d', appId:'1:238083527582:web:bdcc88f52ccaae85563c8f' });
+var db = firebase.firestore().collection('ta_applications');
 var DAYS = ['월','화','수','목','금','토','일'];
 var FIELDS = ['name','age','phone','area','school','major','schoolState','highSchool','csatYear','csatMath','csatMathSel','csatKor','csatEng','csatTam1','csatTam2','gpaMath','gpaAll','startDate','period','timeNote','career','intro'];
 var NEED = { name:'이름', age:'나이', phone:'연락처', school:'대학교', major:'학과', schoolState:'학년 / 상태', csatMath:'수능 수학 등급', gpaMath:'내신 수학 평균', startDate:'시작 가능일', period:'근무 가능 기간' };
@@ -245,7 +247,7 @@ $('form').onsubmit = function(e){
   document.querySelectorAll('.bad').forEach(function(x){ x.classList.remove('bad'); });
   var miss = [], first = null;
   function bad(el, label){ el.classList.add('bad'); miss.push(label); if (!first) first = el; }
-  var p = { action:'submitTaApplication', photo:photo };
+  var p = { photo:photo, status:'new' };
   FIELDS.forEach(function(k){ p[k] = $(k).value.trim(); });
   if (!photo) bad($('photo'), '사진');
   Object.keys(NEED).forEach(function(k){
@@ -264,9 +266,10 @@ $('form').onsubmit = function(e){
   p.days = on.map(function(d){ return d+' '+picked[d][0]+'~'+picked[d][1]; }).join(', ');
   var btn = $('send'); btn.disabled = true; btn.textContent = '제출하는 중...';
   var slow = setTimeout(function(){ showMsg('인터넷이 느려서 오래 걸리고 있어요. 창을 닫지 말고 기다려주세요.'); }, 12000);
-  fetch(API, { method:'POST', body:JSON.stringify(p) }).then(function(r){ return r.json(); }).then(function(r){
+  var now = new Date(), two = function(n){ return String(n).padStart(2,'0'); };
+  p.createdAt = now.getFullYear()+'.'+two(now.getMonth()+1)+'.'+two(now.getDate())+' '+two(now.getHours())+':'+two(now.getMinutes());
+  db.doc().set(p).then(function(){
     clearTimeout(slow);
-    if (!r || !r.success) throw new Error((r && (r.msg || r.error)) || '');
     sent = true; $('form').hidden = true; $('done').hidden = false; window.scrollTo(0,0);
   }).catch(function(err){
     clearTimeout(slow); btn.disabled = false; btn.textContent = '지원서 제출하기';

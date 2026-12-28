@@ -1981,36 +1981,6 @@ api.deleteHomePopupReply = function(db, p){
   return db.collection('home_popup_replies').doc(String(p.id)).delete().then(function(){ return { success:true }; });
 };
 
-// ── 조교 지원서 (2026-12-28 추가) ──
-// apply.html에서 로그인 없이 제출. 규칙상 누구나 "새로 쓰기"만 되고 읽기·수정·삭제는 선생님만 — 지원자는 자기 것도 다시 못 봄.
-// 사진은 드라이브(링크 공개)에 올리지 않고 작게 줄인 JPEG를 문서 안에 그대로 넣음.
-// 칸을 늘리면 규칙(ta_applications)의 목록에도 똑같이 넣어야 함 — 안 넣으면 제출이 전부 거부됨.
-var TA_FIELDS = ['photo','name','age','phone','area','school','major','schoolState','highSchool','csatYear','csatMath','csatMathSel','csatKor','csatEng','csatTam1','csatTam2','gpaMath','gpaAll','startDate','period','days','timeNote','career','intro'];
-api.submitTaApplication = function(db, p){
-  var data = { status:'new', createdAt:nowStr() };
-  TA_FIELDS.forEach(function(k){ data[k] = String(p[k]||'').trim(); });
-  return db.collection('ta_applications').add(data).then(function(){ return { success:true }; });
-};
-api.getTaApplications = function(db){
-  return db.collection('ta_applications').get().then(function(snap){
-    var list = docsToArr(snap);
-    list.sort(function(a,b){ return String(b.createdAt||'').localeCompare(String(a.createdAt||'')); });
-    return { success:true, list:list };
-  });
-};
-api.getNewTaCount = function(db){
-  return db.collection('ta_applications').where('status','==','new').get().then(function(snap){ return { success:true, count:snap.size }; });
-};
-api.updateTaApplication = function(db, p){
-  var data = {};
-  if (p.status !== undefined) data.status = String(p.status);
-  if (p.memo !== undefined) data.memo = String(p.memo);
-  return db.collection('ta_applications').doc(String(p.id)).update(data).then(function(){ return { success:true }; });
-};
-api.deleteTaApplication = function(db, p){
-  return db.collection('ta_applications').doc(String(p.id)).delete().then(function(){ return { success:true }; });
-};
-
 // ── 공지사항 (Firestore 공유, 전 기기에서 동일하게 보임) ──
 /* ===== 수업 결과 알림톡 발송 이력 (2026-11-18 추가) =====
    예전엔 session.html이 localStorage에만 쌓아서 "보낸 컴퓨터"에서만 보였음.
