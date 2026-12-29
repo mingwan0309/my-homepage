@@ -10,10 +10,10 @@
 <meta http-equiv="Expires" content="0">
 <title>마이페이지 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=82"></script>
+<script src="firebase-api.js?v=83"></script>
 <script src="home-popup.js?v=4"></script>
 <script src="student-tabbar.js?v=2" defer></script>
-<script src="chat-widget.js?v=2" defer></script>
+<script src="chat-widget.js?v=3" defer></script>
 <script src="faq-data.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
@@ -426,7 +426,7 @@ body.wr-open{overflow:hidden;} body.wr-open #wr-panel{display:block;}
       <div id="mc-status-area"></div>
     </div>
 
-    <!-- 공부모드 (2026-11-20) — 학부모 계정에는 안 보임 -->
+    <!-- 공부모드 (2026-11-20) — 학부모 계정에는 기록만 보임(시작 버튼 없음) -->
     <div class="card" data-tab="me" id="study-card" style="display:none;">
       <div class="card-title"><span>📚</span> 공부모드</div>
       <div class="study-stat">
@@ -435,7 +435,7 @@ body.wr-open{overflow:hidden;} body.wr-open #wr-panel{display:block;}
       </div>
       <div id="study-last" style="font-size:13px;color:#475569;margin-bottom:10px;display:none;"></div>
       <button class="study-start-btn" onclick="studyStart()">▶ 공부 시작</button>
-      <div style="font-size:12px;color:#94a3b8;margin-top:8px;line-height:1.6;">공부하는 동안 이 화면을 켜 두세요. 다른 앱으로 나가거나 화면을 끄면 <b style="color:#dc2626;">나간 시간이 선생님께 기록</b>돼요.</div>
+      <div id="study-hint" style="font-size:12px;color:#94a3b8;margin-top:8px;line-height:1.6;">공부하는 동안 이 화면을 켜 두세요. 다른 앱으로 나가거나 화면을 끄면 <b style="color:#dc2626;">나간 시간이 선생님께 기록</b>돼요.</div>
     </div>
 
     <!-- 예약 / 채팅 -->
@@ -692,7 +692,6 @@ function renderWeakTypes(){
 var wrAll=false, wrTok=0;
 async function wrLoadList(){
   var card=document.getElementById('wr-card');
-  if(session.authId && session.authId!==session.id) return; // 학부모 계정은 규칙상 시험 기록을 못 읽음
   try{
     var r=await fetch(SU+'?action=getMyWrongReview&studentId='+encodeURIComponent(session.id)).then(function(x){return x.json();});
     if(!r.success) throw new Error(r.error||r.msg||'');
@@ -779,8 +778,7 @@ async function loadScoreHistory(){
     shData = r;
     switchShTab(shTab);
   }catch(e){
-    // 학부모 계정은 보안 규칙상 성적을 읽을 수 없음 — "기록이 없어요"로 잘못 보이지 않게 사실대로 안내
-    if(!shData) document.getElementById('sh-body').innerHTML='<div class="empty-msg">'+(session.authId && session.authId!==session.id ? '학부모 계정에서는 성적을 볼 수 없어요. 자녀 아이디로 로그인하거나 선생님께 문의해 주세요.' : '불러오지 못했어요. 잠시 후 다시 눌러 주세요.')+'</div>';
+    if(!shData) document.getElementById('sh-body').innerHTML='<div class="empty-msg">'+'불러오지 못했어요. 잠시 후 다시 눌러 주세요.'+'</div>';
   }
 }
 function switchShTab(tab){
@@ -905,6 +903,8 @@ function shExamChartSvg(list){
 }
 
 var isPreviewMode = false;
+// 학부모 번호로 로그인했는지 — 보는 것은 학생과 똑같고, 시험 응시·공부 시작·설문 제출만 학생 본인 것 (2026-12-29)
+function isParentLogin(){ return !isPreviewMode && !!(session && session.authId && session.authId!==session.id); }
 document.addEventListener('DOMContentLoaded', async function(){
   var urlParams = new URLSearchParams(location.search);
   var previewId = urlParams.get('previewStudentId');
@@ -1438,6 +1438,7 @@ async function loadMySurveys(){
 function escHtmlSv(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function svJsEsc(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
 function openSvAnswer(id){
+  if(isParentLogin()){ alert('설문은 학생 본인 아이디로 로그인해야 제출할 수 있어요.'); return; }
   svAnswering=mySurveys.find(function(x){return x.id===id;});
   if(!svAnswering) return;
   svAnswers=JSON.parse(JSON.stringify(svAnswering.myAnswers||{}));
@@ -2702,12 +2703,12 @@ function studySync(){ if(studyS) studyPost('studyUpdate', studyPayload()).catch(
 async function loadStudyCard(){
   var card=document.getElementById('study-card');
   if(!card || !session) return;
-  // 학부모 로그인(authId가 학생 번호와 다름)에는 안 보여줌
-  if(!isPreviewMode && session.authId && session.authId!==session.id) return;
+  var parent=isParentLogin(); // 학부모는 자녀 기록만 보고, 시작 버튼은 없음
   card.style.display='block';
+  if(parent){ card.querySelector('.study-start-btn').style.display='none'; document.getElementById('study-hint').textContent='자녀가 공부모드로 공부한 시간이에요.'; }
   if(isPreviewMode) return; // 미리보기는 선생님 계정이라 기록을 만들면 안 됨 — 카드 모양만 보여줌
   try{
-    var r=await fetch(SU+'?action=getMyStudy').then(function(x){return x.json();});
+    var r=await fetch(SU+'?action=getMyStudy'+(parent?'&parentView=1&studentId='+encodeURIComponent(session.id):'')).then(function(x){return x.json();});
     if(!r||!r.success) return;
     document.getElementById('study-today').textContent=studyFmtMin(r.todayMs);
     document.getElementById('study-week').textContent=studyFmtMin(r.weekMs);
@@ -2716,7 +2717,7 @@ async function loadStudyCard(){
       el.style.display='block';
       el.innerHTML='최근 공부: '+escHtml((l.date||'').slice(5).replace('-','/'))+' '+studyHM(l.startAt)+'~'+studyHM(l.endAt)+' · 집중 <b>'+studyFmtMin(l.focusMs)+'</b> · 나감 <b>'+(l.leaveCount||0)+'번</b>';
     }
-    if(r.active) studyResume(r.active);
+    if(r.active && !parent) studyResume(r.active);
   }catch(e){ console.warn('[공부모드] 불러오기 실패', e); }
 }
 function studyResume(a){

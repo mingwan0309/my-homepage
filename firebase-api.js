@@ -470,6 +470,21 @@ api.getStudents = function(db){
   });
 };
 
+// 학부모 번호 → 자녀 아이디 목록을 parent_links에 맞춰둠 (2026-12-29). 보안 규칙이 "이 학부모의 자녀가 낸 시험인가"를
+// 확인하는 데만 씀(틀린 문제 다시보기). 선생님이 관리 페이지를 열 때마다 실행되고, 바뀐 것만 저장함.
+api.syncParentLinks = function(db){
+  return Promise.all([ db.collection('students').get(), db.collection('parent_links').get() ]).then(function(r){
+    var want = {}, have = {}, jobs = [];
+    r[0].forEach(function(d){
+      var s = d.data(), pp = String(s.parentPhone||'').trim();
+      if (!pp || pp.indexOf('/') >= 0 || s.active === false) return;
+      (want[pp] = want[pp] || []).push(d.id);
+    });
+    r[1].forEach(function(d){ have[d.id] = (d.data().ids||[]).join(); if (!want[d.id]) jobs.push(d.ref.delete()); });
+    Object.keys(want).forEach(function(pp){ want[pp].sort(); if (have[pp] !== want[pp].join()) jobs.push(db.collection('parent_links').doc(pp).set({ ids:want[pp] })); });
+    return Promise.all(jobs).then(function(){ return { success:true, changed:jobs.length }; });
+  });
+};
 api.updateStudentInfo = function(db, p){
   var ref = db.collection('students').doc(String(p.id));
   var data = {};
@@ -3834,7 +3849,9 @@ api.endStudy = function(db, p){
 api.getMyStudy = function(db, p){
   var authId = studyAuthId();
   if (!authId) return Promise.resolve({ success:false, msg:'로그인이 필요해요.' });
-  return db.collection('study_sessions').where('authId','==',authId).get().then(function(snap){
+  // 학부모가 볼 때는 parentView=1 + 자녀 아이디로 조회 (규칙이 자기 자녀인지 확인함)
+  var q = p.parentView ? db.collection('study_sessions').where('studentId','==',String(p.studentId||'')) : db.collection('study_sessions').where('authId','==',authId);
+  return q.get().then(function(snap){
     var arr = docsToArr(snap);
     var today = localDateStr(), wk = weekKeyOf();
     var active = null, todayMs = 0, weekMs = 0, todayCount = 0;

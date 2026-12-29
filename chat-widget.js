@@ -137,6 +137,7 @@ function init(){
     var input=document.getElementById('mk-chat-input');
     var text=input.value.trim();
     if(!text) return;
+    if(session.authId && session.authId!==session.id){ alert('이 대화는 학생과 선생님만 쓰는 곳이라 학부모님 계정에서는 전송되지 않아요. 선생님께 따로 연락 주세요.'); return; }
     input.value='';
     var db=await window.mkdbReady;
     var id=window.mkGenId('msg');
