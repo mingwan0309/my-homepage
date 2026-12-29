@@ -83,13 +83,28 @@ def unit_key(s):
     return re.sub(r"^\d+", "", norm(s))
 
 
+SUBJECT_ALIAS = {"공수1": "공통수학1", "공수2": "공통수학2", "확통": "확률과통계", "미적1": "미적분1"}
+UNSET = "유형미정"        # 유형표에 아직 쎈 유형을 못 옮긴 단원
+
+
 def candidates(types, subject, unit):
-    """제목에 과목·단원이 있으면 그 안에서만 고른다."""
+    """제목에 과목·단원이 있으면 그 안에서만 고른다. (후보, 단원까지 좁혔는지)
+    교재마다 단원을 다르게 묶어서 '유리함수와무리함수'는 유리함수·무리함수가 든 단원을 모두 본다."""
     if subject:
-        types = [t for t in types if norm(t["subject"]) == norm(subject)] or types
-    if unit:
-        types = [t for t in types if unit_key(t["unit"]) == unit_key(unit)]
-    return types
+        s = norm(subject)
+        s = SUBJECT_ALIAS.get(s, s)
+        types = [t for t in types if norm(t["subject"]) == s]
+    if not unit:
+        return types, True
+    u = unit_key(unit)
+    exact = [t for t in types if unit_key(t["unit"]) == u]
+    if exact:
+        return exact, True
+    words = [w for w in re.split(r"[와과]", u) if len(w) >= 2]
+    if "경우의수" in u:
+        words += ["순열", "조합"]
+    near = [t for t in types if any(w in unit_key(t["unit"]) for w in words)]
+    return (near, True) if near else (types, False)
 
 
 def classify(text, types):
@@ -186,7 +201,7 @@ def transcribe(path, hint):
 # ---------- 1단계 ----------
 def analyze_video(path, types):
     subject, unit, num = parse_title(path.stem)
-    cand = candidates(types, subject, unit)
+    cand, unit_ok = candidates(types, subject, unit)
     hint = "수학 문제 풀이. " + ", ".join(dict.fromkeys(k for t in cand for k in t["keys"]))[:150]
     rows = []
     for n, segs in split_problems(transcribe(path, hint), whole=bool(num)):
@@ -195,9 +210,15 @@ def analyze_video(path, types):
         slips, quiet = quality(segs)
         notes = []
         if t is None:
-            notes.append("유형을 못 찾음" if cand else "유형표에 이 단원이 없음")
+            notes.append("유형을 못 찾음" if cand else "유형표에 이 과목이 없음")
+        elif t["type"].startswith(UNSET):
+            unsure = True
+            notes.append("이 단원은 유형표에 유형이 아직 없음")
         elif unsure:
             notes.append("유형 애매함")
+        if t and not unit_ok:
+            unsure = True
+            notes.append("단원을 못 찾아 과목 전체에서 고름")
         if slips:
             notes.append(f"말 실수 표현 {slips}번")
         if quiet >= 20:
