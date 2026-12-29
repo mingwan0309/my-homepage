@@ -1457,13 +1457,14 @@ function dashDate(s){ return String(s||'').replace(/\./g,'-').slice(0,10); }
 // 시험을 본 날 + 14일이 from~to 사이인 학생들. 기록이 없는(안 본) 학생은 수업 날짜부터 세고 전 문항(full).
 // ⚠ Code.gs reviewDueList와 같은 규칙 — 한쪽만 고치지 말 것.
 api.getReviewDue = function(db, p){
-  var from=String(p.from), to=String(p.to);
+  // all=1: 변형을 아직 안 올린 시험도 포함(주간지에서 빠진 시험을 알려주려고)
+  var from=String(p.from), to=String(p.to), all=String(p.all||'')==='1';
   return Promise.all([ db.collection('sessions').get(), db.collection('students').get(), db.collection('classes').get() ]).then(function(r){
     var ses=liveSessions(docsToArr(r[0])).filter(function(s){ var d=dashDate(s.date); return d && d>=addDaysDash(from,-60) && d<=to; });
     var stu=docsToArr(r[1]).filter(function(s){ return s.role==='student' && s.active!==false; }), cls={};
     docsToArr(r[2]).forEach(function(c){ cls[c.id]=c.name||''; });
     return Promise.all(ses.map(function(s){ return db.collection('exams').where('sessionId','==',String(s.id)).get().then(function(x){
-      return docsToArr(x).filter(function(e){ return Number(e.setA||0)+Number(e.setB||0)>0; }).map(function(e){ e._s=s; return e; }); }); })).then(function(ls){
+      return docsToArr(x).filter(function(e){ return all ? e.examType!=='mock' : Number(e.setA||0)+Number(e.setB||0)>0; }).map(function(e){ e._s=s; return e; }); }); })).then(function(ls){
       var exams=[].concat.apply([],ls);
       return Promise.all(exams.map(function(e){
         return Promise.all([ db.collection('scores').where('examId','==',String(e.id)).get(), db.collection('exam_submissions').where('examId','==',String(e.id)).get() ]).then(function(q){
@@ -1472,8 +1473,8 @@ api.getReviewDue = function(db, p){
             var sid=t._docId;
             if (!sc[sid] && !sb[sid] && dashDate(t.createdAt)>dashDate(e._s.date)) return; // 그 수업 뒤에 등록한 학생은 뺌
             var t0=wrongStatus(sc[sid], sb[sid], dashDate(e._s.date)), due=addDaysDash(t0.date,14);
-            if (due<from || due>to || (!t0.full && !t0.wrong.length)) return;
-            out.push({ studentId:sid, name:t.name||sid, className:cls[t.classId]||'', examId:String(e.id), examName:e.name||'시험', sessDate:dashDate(e._s.date), takenDate:t0.date, due:due, full:t0.full, wrong:t0.wrong, unknown:t0.unknown, setA:Number(e.setA||0), setB:Number(e.setB||0) });
+            if (due<from || due>to || (!t0.full && !t0.wrong.length && !(all && t0.unknown))) return;
+            out.push({ studentId:sid, name:t.name||sid, className:cls[t.classId]||'', classId:String(t.classId||''), examId:String(e.id), examName:e.name||'시험', sessDate:dashDate(e._s.date), takenDate:t0.date, due:due, full:t0.full, wrong:t0.wrong, unknown:t0.unknown, setA:Number(e.setA||0), setB:Number(e.setB||0), cats:all?((e.setOTypes&&e.setOTypes.length)?e.setOTypes:e.questionCategories)||[]:undefined, setATypes:all?e.setATypes||[]:undefined });
           });
           return out;
         });
@@ -2008,6 +2009,15 @@ api.setMclinicPause = function(db, p){
     startDate: String(p.startDate||''), endDate: String(p.endDate||''),
     memo: String(p.memo||''), updatedAt: nowStr(), updatedBy: String(p.by||'')
   },{merge:true}).then(function(){ return { success:true }; });
+};
+
+// ── 주간지 나가는 요일 (2026-12-29) — app_settings/weekly.days = {반id: 0(일)~6(토), -1=안 냄}. 화면은 weekly-sheet.js ──
+api.getWeeklyDays = function(db){
+  return db.collection('app_settings').doc('weekly').get().then(function(doc){ return { days:(doc.exists && doc.data().days)||{} }; });
+};
+api.setWeeklyDay = function(db, p){
+  var days = {}; days[String(p.classId)] = Number(p.day);
+  return db.collection('app_settings').doc('weekly').set({ days:days, updatedAt:nowStr() },{merge:true}).then(function(){ return { success:true }; });
 };
 
 // ── 반별 팝업 (2026-10-01 추가) ──

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>차시 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=81"></script>
-<script src="wrong-sheet.js?v=2"></script>
+<script src="firebase-api.js?v=82"></script>
+<script src="wrong-sheet.js?v=3"></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -607,6 +607,13 @@ tr:hover td{background:#fafbff;}
       <div style="font-size:11.5px;color:#94a3b8;margin-top:6px;line-height:1.6;">시험지와 정답표를 한 번에 여러 개 올려도 돼요. 채워진 뒤 한 번 확인하고 저장을 눌러주세요.</div>
       <div id="ak-quick-msg" style="font-size:12px;color:#64748b;margin-top:6px;min-height:16px;"></div>
       <textarea id="ak-paste" style="display:none;"></textarea>
+      <!-- 변형 시험지도 여기서 같이 (2026-12-29) — 정답이 원본 것으로 채워져야 해서 칸을 따로 둠 -->
+      <div style="margin-top:12px;padding-top:12px;border-top:1.5px dashed #cbd5e1;">
+        <div style="font-size:13.5px;font-weight:800;color:#1e293b;">변형 시험지도 같이 올리기</div>
+        <div style="font-size:12px;color:#64748b;margin:3px 0 4px;line-height:1.5;">올려두면 학생마다 틀린 번호의 변형 문제가 주간지에 들어가요. 문제 순서는 원본과 같아야 해요.</div>
+        <div id="ak-ws-slots"></div>
+        <div id="ak-ws-msg" style="font-size:12.5px;font-weight:700;margin-top:6px;white-space:pre-line;"></div>
+      </div>
     </div>
     <div id="answerkey-rows"></div>
     <div id="ak-keypad-panel" style="display:none;margin-top:10px;padding:12px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;">
@@ -3023,11 +3030,11 @@ async function gradeSubmissions(showAlert){
 // ── 틀린 문제 변형 시험지 + 한 명만 열기 (2026-12-27, wrong-sheet.js) ──
 var wsSet='', wsBusy=false, wsPrintRows=[];
 function wsExam(id){ return exams.find(function(e){return e.id===id;}); }
-function wsMsg(t,bad){ var el=document.getElementById('ws-msg'); if(el){ el.textContent=t||''; el.style.color=bad?'#dc2626':'#1d4ed8'; } }
+function wsMsg(t,bad){ ['ws-msg','ak-ws-msg'].forEach(function(id){ var el=document.getElementById(id); if(el){ el.textContent=t||''; el.style.color=bad?'#dc2626':'#1d4ed8'; } }); }
 function wsRenderSlots(){
   var ex=wsExam(currentExamId), el=document.getElementById('ws-slots'); if(!ex||!el) return;
   var base=(ex.setOTypes&&ex.setOTypes.length)?ex.setOTypes:(ex.questionCategories||[]);
-  el.innerHTML=[['O','원본 시험지','학생 다시보기·오답집에 쓰여요'],['A','변형 1차','시험 본 날 숙제'],['B','변형 2차','2주 뒤 숙제']].map(function(r){
+  var rows=[['O','원본 시험지','학생 다시보기·오답집에 쓰여요'],['A','변형 1차','주간지에 들어가요'],['B','변형 2차','2주 뒤 복습용 (있으면)']].map(function(r){
     var n=ex['set'+r[0]], bad=(r[0]!=='O'&&n)?mkWS.mismatches(base, ex['set'+r[0]+'Types']):[];
     var cnt=n&&ex.questionCount&&n!==ex.questionCount;
     return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e2e8f0;">'
@@ -3036,7 +3043,9 @@ function wsRenderSlots(){
       +(bad.length?'<div style="font-size:12px;color:#b45309;">⚠️ '+bad.join(', ')+'번 유형이 원본과 달라요. 순서를 확인해주세요.</div>':'')
       +(cnt?'<div style="font-size:12px;color:#b45309;">⚠️ 시험은 '+ex.questionCount+'문항인데 '+n+'번까지 있어요.</div>':'')+'</div>'
       +'<button type="button" onclick="wsPick(\''+r[0]+'\')" style="min-height:44px;padding:0 14px;border:1.5px solid #93c5fd;background:#fff;color:#1d4ed8;border-radius:9px;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap;">'+(n?'다시 올리기':'PDF 올리기')+'</button></div>';
-  }).join('');
+  });
+  el.innerHTML=rows.join('');
+  document.getElementById('ak-ws-slots').innerHTML=rows.slice(1).join(''); // 답안 등록 창에도 변형 칸을 같이 보여줌
 }
 function wsPick(set){ if(wsBusy){ alert('지금 올리는 중이에요. 끝나면 눌러주세요.'); return; } wsSet=set; document.getElementById('ws-file').click(); }
 async function wsStore(examId,set,f,step){
@@ -3414,7 +3423,7 @@ async function akSmartUpload(input){
   if(!files.length) return;
   var btn=document.getElementById('ak-file-btn'), label=btn.textContent;
   btn.disabled=true;
-  var typeMap=null, ansList=null, usedAi=false, newTypes=0, aiTypes=false, merged=0, classifyCand=null;
+  var typeMap=null, ansList=null, usedAi=false, newTypes=0, aiTypes=false, merged=0, classifyCand=null, sheetName='', extra=[];
   try{
     for(var i=0;i<files.length;i++){
       var f=files[i];
@@ -3423,6 +3432,11 @@ async function akSmartUpload(input){
       var lines=null;
       if(/pdf/i.test(f.type||'')||/\.pdf$/i.test(f.name)){
         try{ lines=await akPdfTokens(await f.arrayBuffer()); }catch(e){ lines=null; }
+      }
+      // 문제지는 첫 번째만 원본으로 씀 — 변형까지 같이 고르면 정답·원본 그림이 변형 것으로 덮이므로 건너뛰고 알려줌
+      if(lines && Object.keys(akParseMathflatTokens(lines)).length){
+        if(sheetName){ extra.push(f.name); continue; }
+        sheetName=f.name;
       }
       if(lines){
         if(!typeMap){
@@ -3518,7 +3532,7 @@ async function akSmartUpload(input){
       +(newTypes?'(새 유형 '+newTypes+'개 등록)':'')
       +(merged?'(예전 AI 유형 '+merged+'개를 매쓰플랫 이름으로 통일)':''));
     if(!msg.length) akQuickMsg('❌ 정답도 유형도 못 찾았어요. 매쓰플랫 시험지/정답표 파일이 맞는지 확인해주세요.', true);
-    else akQuickMsg('✅ '+msg.join(' · ')+' 채웠어요. 확인하고 저장을 눌러주세요.');
+    else akQuickMsg('✅ '+msg.join(' · ')+' 채웠어요. 확인하고 저장을 눌러주세요.'+(extra.length?' ⚠️ 문제지가 여러 개라 '+sheetName+'만 원본으로 썼어요. 이게 변형이면 원본만 다시 올려주세요. 변형은 아래 "변형 1차" 칸에 올려요.':''), extra.length>0);
   }catch(e){ akQuickMsg('❌ 오류: '+e.message, true); }
   finally{ btn.disabled=false; btn.textContent=label; }
 }

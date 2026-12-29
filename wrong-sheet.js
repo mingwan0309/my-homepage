@@ -1,10 +1,11 @@
 /* 오답 변형 시험지 (2026-12-27)
    매쓰플랫 PDF를 문제별 그림으로 잘라 저장해두고, 학생마다 틀린 번호만 모아 A4 시험지 PDF로 만듦.
-   - 세트: O=원본, A=변형 1차(시험 본 날 숙제), B=변형 2차(2주 뒤 숙제)
+   - 세트: O=원본, A=변형 1차(일주일마다 나가는 숙제), B=변형 2차(2주 뒤 숙제)
    - 저장: exam_keys/{시험id}__{세트}__{번호} — 정답과 같은 교사/조교 전용 컬렉션이라 학생은 못 읽음(규칙 추가 불필요).
      문서 하나에 그림이 들어 있어 크므로 exam_keys를 통째로 읽는 코드(Code.gs firestoreListAll 등)를 절대 만들지 말 것.
+   - 주간지 킬러문제도 같은 곳에 K 세트로 저장(시험id 자리에 wk_{반}_{날짜}, weekly-sheet.js).
    - 세트별 문항 수는 exams.setO/setA/setB(숫자)에만 남김.
-   session.html, admin.html에서 씀. 고치면 두 파일의 wrong-sheet.js?v=N 을 올릴 것. */
+   session.html, admin.html, class.html(차시 만들 때만 받음)에서 씀. 고치면 세 파일의 wrong-sheet.js?v=N 을 올릴 것. */
 (function(){
 var SCALE = 3, W = 594.96, H = 841.92;
 var SET_NAME = { O:'원본', A:'변형 1차', B:'변형 2차' };
@@ -166,6 +167,10 @@ async function saveSet(examId, set, file, onStep){
   var r = await parsePdf(await file.arrayBuffer(), onStep), items = r.items;
   if (!items.length) throw new Error('이 PDF에서 문제를 못 찾았어요. 매쓰플랫에서 받은 시험지 PDF(유형·정답률이 적힌 것)인지 확인해주세요.');
   if (r.dup.length) throw new Error('같은 번호가 두 번 나와요('+r.dup.join(', ')+'번). 시험지 한 개만 들어 있는 PDF를 올려주세요.');
+  if (set!=='O') { // 실수로 원본을 변형 칸에 올리면 틀린 문제가 그대로 다시 나가므로 막음
+    var chk = items.slice(0,3), o = await Promise.all(chk.map(function(it){ return loadItem(examId,'O',it.q).catch(function(){ return null; }); }));
+    if (o.every(function(d,i){ return d && d.img===chk[i].img; })) throw new Error('원본과 똑같은 시험지예요. 변형으로 뽑은 PDF를 올려주세요.');
+  }
   if (onStep) onStep('💾 저장하는 중…');
   var db = await window.mkdbReady, ref = db.collection('exams').doc(String(examId));
   var ex = await ref.get(); if (!ex.exists) throw new Error('시험을 찾지 못했어요.');
@@ -239,6 +244,47 @@ async function loadItem(examId, set, q){
   return cache[id];
 }
 
+/* ---------- 주간지 킬러문제 (시험 문서 없이 문제만 저장) ---------- */
+async function listItems(id, set){
+  var db = await window.mkdbReady, s = await db.collection('exam_keys').where('itemOf','==',String(id)).get();
+  return s.docs.map(function(d){ return d.data(); }).filter(function(d){ return d.set===set; }).sort(function(a,b){ return a.q-b.q; });
+}
+function imageItem(file){
+  return new Promise(function(ok, no){
+    var u = URL.createObjectURL(file), im = new Image();
+    im.onerror = function(){ URL.revokeObjectURL(u); no(new Error(file.name+' 사진을 열지 못했어요. 캡처한 사진(PNG·JPG)으로 올려주세요.')); };
+    im.onload = function(){
+      var k = Math.min(1, 1100/im.width, 1600/im.height), c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = Math.max(1,Math.round(im.width*k)); c.height = Math.max(1,Math.round(im.height*k));
+      g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(u);
+      var url = c.toDataURL('image/png');
+      for (var q=0.85; url.length>600000 && q>0.2; q-=0.15) url = c.toDataURL('image/jpeg', q); // 문서 하나 1MB 제한
+      var w = Math.min(234, im.width/2); ok({ img:url, pad:26, w:w, h:w*c.height/c.width, ans:null, type:'' });
+    };
+    im.src = u;
+  });
+}
+async function addItems(id, set, files, max, onStep){
+  var got = [];
+  for (var i=0; i<files.length; i++) {
+    if (onStep) onStep('읽는 중… ('+(i+1)+'/'+files.length+')');
+    if (/pdf/i.test(files[i].type||'') || /\.pdf$/i.test(files[i].name)) {
+      var r = await parsePdf(await files[i].arrayBuffer(), onStep);
+      if (!r.items.length) throw new Error('이 PDF에서는 문제를 못 찾았어요. 문제를 캡처해서 사진으로 올려주세요.');
+      got = got.concat(r.items);
+    } else got.push(await imageItem(files[i]));
+  }
+  var have = await listItems(id, set), next = have.length ? have[have.length-1].q+1 : 1;
+  if (have.length+got.length > max) throw new Error('킬러문제는 '+max+'개까지예요. 고른 파일에 '+got.length+'문제가 들어 있어요.');
+  if (onStep) onStep('저장하는 중…');
+  var db = await window.mkdbReady;
+  await Promise.all(got.map(function(it,n){
+    return db.collection('exam_keys').doc(itemId(id,set,next+n)).set({ itemOf:String(id), set:set, q:next+n, type:it.type||'', img:it.img, pad:it.pad||0, w:it.w, h:it.h, ans:it.ans||null, ansText:'' });
+  }));
+}
+async function removeItem(id, set, q){ return (await window.mkdbReady).collection('exam_keys').doc(itemId(id,set,q)).delete(); }
+async function setAnswer(id, set, q, t){ return (await window.mkdbReady).collection('exam_keys').doc(itemId(id,set,q)).update({ ansText:String(t||'') }); }
+
 /* ---------- PDF 만들기 ---------- */
 // 한글 글꼴을 PDF에 넣지 않으려고 글자는 전부 그림으로 그려 넣음
 function textPng(s, size, weight, color, maxW){
@@ -250,7 +296,7 @@ function textPng(s, size, weight, color, maxW){
   g.font = font; g.fillStyle = color||'#111827'; g.textBaseline = 'middle'; g.fillText(s, 2, c.height/2);
   return { url:c.toDataURL('image/png'), w:c.width/k, h:c.height/k };
 }
-/* sheets: [{ name, title, items:[{examId,set,q,label,caption}] }]
+/* sheets: [{ name, title, items:[{examId,set,q,label,caption, section(이 문제 위에 큰 제목), big(한 단에 한 문제), keyLabel(정답표 이름)}] }]
    반환: { blob, missing:['이름 3번'…], pages } */
 async function buildPdf(sheets, opt){
   opt = opt||{};
@@ -271,7 +317,7 @@ async function buildPdf(sheets, opt){
     for (var i=0; i<sh.items.length; i++) {
       var it = sh.items[i], d = loaded[i];
       if (!d) { missing.push(sh.name+' '+(it.caption?it.caption+' ':'')+it.q+'번'); continue; }
-      var cap = it.caption ? 13 : 0, sc = Math.min(1, CW/d.w), full = function(){ return top-BOT; };
+      var sec = it.section ? 26 : 0, cap = (it.caption ? 13 : 0)+sec, room = function(){ return it.big ? full()-6 : full()/2-4; }, pad = d.pad||0 /* 사진은 번호 자리만큼 오른쪽으로 */, sc = Math.min(1, (CW-pad)/d.w), full = function(){ return top-BOT; };
       var nextCol = async function(){
         col++;
         if (col > 1) {
@@ -289,16 +335,20 @@ async function buildPdf(sheets, opt){
         y = top-6;
       };
       if (!pg) await nextCol();
-      // 풀이 자리를 남기려고 한 단에 최대 2문제
-      var need = Math.max(d.h*sc+cap+24, full()/2-4);
-      if (y-need < BOT-1 && y < top-6) { await nextCol(); need = Math.max(d.h*sc+cap+24, full()/2-4); }
+      // 풀이 자리를 남기려고 한 단에 최대 2문제(big은 1문제)
+      var need = Math.max(d.h*sc+cap+24, room());
+      if (y-need < BOT-1 && y < top-6) { await nextCol(); need = Math.max(d.h*sc+cap+24, room()); }
       if (d.h*sc+cap+8 > full()) sc = (full()-cap-8)/d.h;
       var y0 = y;
-      if (cap) { await text(pg, it.caption, CX[col], y0, 7.5, 500, '#94a3b8', CW); y0 -= cap; }
-      pg.drawImage(await pic(d.img), { x:CX[col], y:y0-d.h*sc, width:d.w*sc, height:d.h*sc });
+      if (sec) {
+        pg.drawRectangle({ x:CX[col], y:y0-19, width:CW, height:19, color:rgb(.93,.95,1) });
+        await text(pg, it.section, CX[col]+7, y0-2, 11, 800, '#1d4ed8', CW-14); y0 -= sec;
+      }
+      if (it.caption) { await text(pg, it.caption, CX[col], y0, 7.5, 500, '#94a3b8', CW); y0 -= 13; }
+      pg.drawImage(await pic(d.img), { x:CX[col]+pad, y:y0-d.h*sc, width:d.w*sc, height:d.h*sc });
       await text(pg, String(it.label), CX[col], y0+3, 17, 800, '#0284c7');
       y -= need;
-      ansRow.push({ label:it.label, ans:d.ans });
+      ansRow.push({ label:it.keyLabel||it.label, ans:d.ans, ansText:d.ansText, gap:it.keyLabel?40:22 });
     }
     if (ansRow.length) keyRows.push({ name:sh.name, sub:sh.keySub||'', list:ansRow });
   }
@@ -311,11 +361,12 @@ async function buildPdf(sheets, opt){
       await text(kp, kr.name+(kr.sub?' · '+kr.sub:''), 34, ky, 10.5, 800, '#1e293b', 520); ky -= 19;
       var kx = 40, rowH = 16;
       for (var a=0; a<kr.list.length; a++) {
-        var e = kr.list[a], aw = e.ans ? e.ans.w : 40, ah = e.ans ? e.ans.h : 12, cell = Math.max(86, aw+34);
+        var e = kr.list[a], aw = e.ans ? e.ans.w : 40, ah = e.ans ? e.ans.h : 12, cell = Math.max(86, aw+e.gap+12, e.ansText?e.gap+12+String(e.ansText).length*10:0);
         if (kx+cell > W-30) { kx = 40; ky -= rowH+4; rowH = 16; if (ky < 60) await newKey(); }
         await text(kp, e.label+')', kx, ky, 9.5, 800, '#0284c7');
-        if (e.ans) kp.drawImage(await pic(e.ans.img), { x:kx+22, y:ky-ah, width:aw, height:ah });
-        else await text(kp, '정답 없음', kx+22, ky, 8.5, 500, '#94a3b8');
+        if (e.ans) kp.drawImage(await pic(e.ans.img), { x:kx+e.gap, y:ky-ah, width:aw, height:ah });
+        else if (e.ansText) await text(kp, e.ansText, kx+e.gap, ky, 9.5, 600, '#111827', 400);
+        else await text(kp, '정답 없음', kx+e.gap, ky, 8.5, 500, '#94a3b8');
         rowH = Math.max(rowH, ah); kx += cell;
       }
       ky -= rowH+14;
@@ -331,14 +382,16 @@ function showResult(r, fileName){
   var box = document.createElement('div');
   box.style.cssText = 'background:#fff;border-radius:16px;padding:22px;width:100%;max-width:380px;max-height:85vh;overflow:auto;box-sizing:border-box;text-align:center;';
   function el(tag, txt, css){ var e = document.createElement(tag); e.textContent = txt; e.style.cssText = css; box.appendChild(e); return e; }
-  el('div','✅ 시험지가 만들어졌어요 ('+r.pages+'쪽)','font-size:16px;font-weight:800;margin-bottom:6px;');
+  el('div',r.heading||'✅ 시험지가 만들어졌어요 ('+r.pages+'쪽)','font-size:16px;font-weight:800;margin-bottom:6px;');
   el('div','맨 뒤 정답표는 선생님용이에요. 학생에게 주지 마세요.','font-size:13px;color:#64748b;margin-bottom:14px;');
   if (r.missing.length) el('div','⚠️ 저장된 문제가 없어서 빠진 것: '+r.missing.slice(0,12).join(', ')+(r.missing.length>12?' 외 '+(r.missing.length-12)+'개':''),'font-size:13px;color:#b45309;background:#fffbeb;border-radius:9px;padding:9px;margin-bottom:12px;text-align:left;');
   var btn = 'display:block;width:100%;box-sizing:border-box;min-height:46px;line-height:46px;border:none;border-radius:10px;font-size:15px;font-weight:800;cursor:pointer;text-decoration:none;margin-top:8px;padding:0;';
   var a = el('a','🖨 열어서 인쇄하기', btn+'background:#3b6cf7;color:#fff;'); a.href = url; a.target = '_blank';
   var d = el('a','⬇ PDF 파일로 저장', btn+'background:#eff4ff;color:#1d4ed8;'); d.href = url; d.download = fileName||'오답시험지.pdf';
+  (r.notes||[]).forEach(function(t){ box.insertBefore(el('div','⚠️ '+t,'font-size:13px;color:#92400e;background:#fffbeb;border-radius:9px;padding:9px;margin-bottom:8px;text-align:left;line-height:1.5;word-break:keep-all;'), a); });
+  if (r.link) el('a', r.link.text, btn+'background:#fff7ed;color:#c2410c;').href = r.link.href;
   el('button','닫기', btn+'background:#f1f5f9;color:#475569;').onclick = function(){ bg.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 60000); };
   bg.appendChild(box); document.body.appendChild(bg);
 }
-window.mkWS = { SET_NAME:SET_NAME, parsePdf:parsePdf, saveSet:saveSet, fillConcepts:fillConcepts, mismatches:mismatches, buildPdf:buildPdf, showResult:showResult, clearCache:function(){ cache = {}; }, _cache:function(id,v){ cache[id]=Promise.resolve(v); } };
+window.mkWS = { SET_NAME:SET_NAME, parsePdf:parsePdf, saveSet:saveSet, fillConcepts:fillConcepts, listItems:listItems, addItems:addItems, removeItem:removeItem, setAnswer:setAnswer, mismatches:mismatches, buildPdf:buildPdf, showResult:showResult, clearCache:function(){ cache = {}; }, _cache:function(id,v){ cache[id]=Promise.resolve(v); } };
 })();

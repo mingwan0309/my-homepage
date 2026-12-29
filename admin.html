@@ -7,8 +7,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=81"></script>
-<script src="wrong-sheet.js?v=2"></script>
+<script src="firebase-api.js?v=82"></script>
+<script src="wrong-sheet.js?v=3"></script>
+<script src="weekly-sheet.js?v=1"></script>
 <script src="mathterm-game.js?v=2"></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
@@ -317,7 +318,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div class="nav-group-body">
           <div class="nav-item" onclick="showPage('signals',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🚨</span> 신호판 <span id="signal-nav-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
           <div class="nav-item" onclick="showPage('study',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📚</span> 공부모드 현황</div>
-          <div class="nav-item" onclick="showPage('wrongsheet',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🖨</span> 오답 시험지</div>
+          <div class="nav-item" onclick="showPage('wrongsheet',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🖨</span> 주간지 · 오답 시험지</div>
           <div class="nav-item" onclick="showPage('hwmanage',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📝</span> 숙제/테스트 관리 <span id="hw-nav-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
         </div>
       </div>
@@ -392,7 +393,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div class="nav-group-body">
           <div class="nav-item" onclick="showPage('signals',this)"><span class="ni">🚨</span> 신호판 <span id="signal-nav-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
           <div class="nav-item" onclick="showPage('study',this)"><span class="ni">📚</span> 공부모드 현황</div>
-          <div class="nav-item" onclick="showPage('wrongsheet',this)"><span class="ni">🖨</span> 오답 시험지</div>
+          <div class="nav-item" onclick="showPage('wrongsheet',this)"><span class="ni">🖨</span> 주간지 · 오답 시험지</div>
           <div class="nav-item" onclick="showPage('hwmanage',this)"><span class="ni">📝</span> 숙제/테스트 관리 <span id="hw-nav-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
         </div>
       </div>
@@ -518,7 +519,12 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         #wsh-map .ty{border:none;background:none;padding:4px 0 4px 10px;font:inherit;color:#334155;text-align:left;cursor:pointer;word-break:keep-all;}
         @media(max-width:768px){#page-wrongsheet .card{padding:16px 14px;}#page-wrongsheet .wsh-f{flex:1 1 100%;width:100%;}#page-wrongsheet .wsh-tab{flex:1;}#wsh-map tr>*:first-child{min-width:124px;max-width:140px;}#wsh-map .ty{min-height:38px;padding-left:4px;}}
       </style>
-      <div class="page-header"><div class="page-title">오답 시험지</div></div>
+      <div class="page-header"><div class="page-title">주간지 · 오답 시험지</div></div>
+      <div class="card" style="border:2px solid #93c5fd;">
+        <div style="font-size:16px;font-weight:800;margin-bottom:4px;">📰 주간지</div>
+        <div class="wsh-sub" style="margin-bottom:10px;word-break:keep-all;">지난 일주일 동안 틀린 번호의 변형 문제와 킬러문제가 학생마다 한 부씩 나와요. 그 요일 차시를 만들면 자동으로 만들어져요. 이름을 누르면 그 학생 것만 나와요.</div>
+        <div id="wk-box"></div>
+      </div>
       <div class="card">
         <div style="font-size:16px;font-weight:800;margin-bottom:4px;">📦 학생별 틀린 문제 모음</div>
         <div class="wsh-sub" style="margin-bottom:10px;">반을 고르면 일일테스트에서 누가 어느 단원, 어느 유형을 틀렸는지 한눈에 보여요. 그 아래에서 틀린 문제만 모아 학생별로 뽑을 수 있어요.</div>
@@ -2038,7 +2044,7 @@ var wshOff=0, wshDue=[], wshBank=[], wshSeq=0;
 function wshDate(off){ var d=new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()+off); return d.toLocaleDateString('sv-SE'); }
 function wshShort(d){ var p=String(d||'').split('-'); return p.length>2?Number(p[1])+'/'+Number(p[2]):''; }
 async function wshInit(){
-  wshWeek(0); wshBankBar();
+  mkWeekly.init(document.getElementById('wk-box')); wshWeek(0); wshBankBar();
   var sel=document.getElementById('wsh-class'), keep=sel.value;
   var r=await fetch(SU+'?action=getClasses').then(function(r){return r.json();});
   sel.innerHTML='<option value="">— 반 선택 —</option>'+(r.classes||[]).map(function(c){ return '<option value="'+escHtml(c.id)+'">'+escHtml(c.name)+'</option>'; }).join('');
