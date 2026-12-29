@@ -7,7 +7,7 @@
 <script>['gesturestart','gesturechange','gestureend'].forEach(function(ev){document.addEventListener(ev,function(e){e.preventDefault();},{passive:false});});</script>
 <title>반 정보 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=81"></script>
+<script src="firebase-api.js?v=82"></script>
 <script src="chat-widget.js?v=2" defer></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
@@ -2620,7 +2620,7 @@ async function doExcelImport(){
 
 // ── 차시 추가 ──
 function openAddSession(){
-  document.getElementById('ses-date').value=new Date().toISOString().substring(0,10);
+  document.getElementById('ses-date').value=new Date().toLocaleDateString('sv-SE'); // 한국 날짜(예전엔 아침 9시 전이면 어제로 나왔음)
   document.getElementById('add-session-modal').classList.add('show');
 }
 function closeAddSession(){document.getElementById('add-session-modal').classList.remove('show');}
@@ -2634,9 +2634,19 @@ async function saveSession(){
       var sr=await fetch(SU+'?action=getSessions&classId='+encodeURIComponent(classId)).then(r=>r.json());
       sessions=sr.sessions||[];
       renderSessions();
+      weeklyAuto(d.id);
     }
   }catch(e){alert('오류가 발생했습니다.');}
 }
+// ── 주간지 (2026-12-29) — 발행 요일 차시가 생기면 학생별 PDF를 자동으로 만들어 띄움(선생님만). 도구는 선생님일 때만 받음 ──
+var weeklyLib=null;
+function weeklyAuto(createdId){
+  if(session.role!=='teacher'||!classId) return;
+  function load(src){ return new Promise(function(ok,no){ var s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=no; document.head.appendChild(s); }); }
+  weeklyLib=weeklyLib||Promise.all([load('wrong-sheet.js?v=3'),load('weekly.js?v=1')]);
+  weeklyLib.then(function(){ mkWeekly.auto(classId,createdId); },function(){ weeklyLib=null; if(createdId) mkToast('📰 주간지 도구를 못 불러왔어요. 새로고침해주세요.',5000); });
+}
+weeklyAuto(); // 차시를 미리 만들어뒀거나 조교가 만든 경우 — 수업 날 이 페이지를 열면 만들어짐
 
 init();
 </script>

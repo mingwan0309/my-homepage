@@ -7,8 +7,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=81"></script>
-<script src="wrong-sheet.js?v=2"></script>
+<script src="firebase-api.js?v=82"></script>
+<script src="wrong-sheet.js?v=3"></script>
+<script src="weekly.js?v=1"></script>
 <script src="mathterm-game.js?v=2"></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
@@ -317,6 +318,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div class="nav-group-body">
           <div class="nav-item" onclick="showPage('signals',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🚨</span> 신호판 <span id="signal-nav-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
           <div class="nav-item" onclick="showPage('study',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📚</span> 공부모드 현황</div>
+          <div class="nav-item" onclick="showPage('weekly',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📰</span> 주간지</div>
           <div class="nav-item" onclick="showPage('wrongsheet',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">🖨</span> 오답 시험지</div>
           <div class="nav-item" onclick="showPage('hwmanage',this);document.getElementById('mob-drawer').classList.remove('open')"><span class="ni">📝</span> 숙제/테스트 관리 <span id="hw-nav-badge-m" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
         </div>
@@ -392,6 +394,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div class="nav-group-body">
           <div class="nav-item" onclick="showPage('signals',this)"><span class="ni">🚨</span> 신호판 <span id="signal-nav-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
           <div class="nav-item" onclick="showPage('study',this)"><span class="ni">📚</span> 공부모드 현황</div>
+          <div class="nav-item" onclick="showPage('weekly',this)"><span class="ni">📰</span> 주간지</div>
           <div class="nav-item" onclick="showPage('wrongsheet',this)"><span class="ni">🖨</span> 오답 시험지</div>
           <div class="nav-item" onclick="showPage('hwmanage',this)"><span class="ni">📝</span> 숙제/테스트 관리 <span id="hw-nav-badge" style="display:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;min-width:16px;height:16px;border-radius:8px;padding:0 4px;align-items:center;justify-content:center;margin-left:8px;"></span></div>
         </div>
@@ -492,6 +495,12 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
       <div id="sty-list" style="margin-bottom:22px;"></div>
       <div style="font-size:15px;font-weight:800;color:#1e293b;margin-bottom:8px;">🏆 이 주 집중 시간 순위 <span id="sty-week-label" style="font-size:12px;color:#94a3b8;font-weight:600;"></span></div>
       <div style="overflow-x:auto;"><table class="sty-tbl"><thead><tr><th>순위</th><th>이름</th><th>집중 시간</th><th>공부 횟수</th><th>나간 횟수</th></tr></thead><tbody id="sty-week"></tbody></table></div>
+    </div>
+
+    <!-- 주간지 (2026-12-29) — 화면은 weekly.js가 그림 -->
+    <div id="page-weekly" class="page">
+      <div class="page-header"><div class="page-title">주간지</div></div>
+      <div id="weekly-box"></div>
     </div>
 
     <!-- 오답 시험지 (2026-12-27) — 2주 뒤 변형 2차 + 내신 오답집. 변형 PDF 올리기는 반별 시험 화면(session.html)에 있음 -->
@@ -1829,6 +1838,7 @@ function showPage(page,el){
   if(page==='signals') loadSignalBoard();
   if(page==='study') initStudyPage();
   if(page==='wrongsheet') wshInit();
+  if(page==='weekly') mkWeekly.open(document.getElementById('weekly-box'));
   if(page==='students') loadStu();
   if(page==='calendar') loadSchedule();
   if(page==='classpopup') loadClassPopups();

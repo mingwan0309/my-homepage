@@ -1498,7 +1498,10 @@ api.getWrongBank = function(db, p){
     return Promise.all(stu.map(function(t){
       return Promise.all([ db.collection('scores').where('studentId','==',t._docId).get(), db.collection('exam_submissions').where('studentId','==',t._docId).get() ]).then(function(q){
         var sb={}; q[1].forEach(function(d){ sb[d.data().examId]=d.data(); });
-        return { t:t, sb:sb, sc:docsToArr(q[0]).filter(function(s){ return s.examId; }) };
+        var sc=docsToArr(q[0]).filter(function(s){ return s.examId; }), have={}; sc.forEach(function(s){ have[s.examId]=1; });
+        // 폰으로 냈는데 선생님이 아직 채점을 안 누른 시험도 자기채점 결과로 셈(안 그러면 그 시험이 통째로 빠짐)
+        Object.keys(sb).forEach(function(id){ if (!have[id]) sc.push({ examId:id }); });
+        return { t:t, sb:sb, sc:sc };
       });
     })).then(function(rows){
       var ids={}; rows.forEach(function(r){ r.sc.forEach(function(s){ ids[s.examId]=1; }); });

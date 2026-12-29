@@ -4,7 +4,7 @@
    - 저장: exam_keys/{시험id}__{세트}__{번호} — 정답과 같은 교사/조교 전용 컬렉션이라 학생은 못 읽음(규칙 추가 불필요).
      문서 하나에 그림이 들어 있어 크므로 exam_keys를 통째로 읽는 코드(Code.gs firestoreListAll 등)를 절대 만들지 말 것.
    - 세트별 문항 수는 exams.setO/setA/setB(숫자)에만 남김.
-   session.html, admin.html에서 씀. 고치면 두 파일의 wrong-sheet.js?v=N 을 올릴 것. */
+   session.html, admin.html, class.html(주간지)에서 씀. 고치면 세 파일의 wrong-sheet.js?v=N 을 올릴 것. */
 (function(){
 var SCALE = 3, W = 594.96, H = 841.92;
 var SET_NAME = { O:'원본', A:'변형 1차', B:'변형 2차' };
@@ -251,12 +251,14 @@ function textPng(s, size, weight, color, maxW){
   return { url:c.toDataURL('image/png'), w:c.width/k, h:c.height/k };
 }
 /* sheets: [{ name, title, items:[{examId,set,q,label,caption}] }]
+   주간지(weekly.js)용 추가 항목: part=부 제목(바뀔 때 띠로 표시), newPage=그 부를 새 쪽에서 시작, head=번호 대신 문제 위에 적을 글,
+   ansText=글자로 적은 정답, common=모두 같은 문제라 정답표에 한 번만 적음
    반환: { blob, missing:['이름 3번'…], pages } */
 async function buildPdf(sheets, opt){
   opt = opt||{};
   await mkLoadLib('pdflib');
   try { await document.fonts.load('700 40px Pretendard','가1'); } catch(e) {}
-  var doc = await PDFLib.PDFDocument.create(), rgb = PDFLib.rgb, emb = {}, missing = [], keyRows = [];
+  var doc = await PDFLib.PDFDocument.create(), rgb = PDFLib.rgb, emb = {}, missing = [], keyRows = [], common = null;
   async function pic(url){ return emb[url] || (emb[url] = await (url.indexOf('data:image/jpeg')===0 ? doc.embedJpg(url) : doc.embedPng(url))); }
   async function text(pg, s, x, y, size, weight, color, maxW, right){ // y = 글자 위쪽
     var t = textPng(String(s), size, weight, color, maxW), im = await pic(t.url);
@@ -265,13 +267,13 @@ async function buildPdf(sheets, opt){
   }
   var BOT = 40, CX = [34, 312], CW = 260;
   for (var s=0; s<sheets.length; s++) {
-    var sh = sheets[s], pg = null, col = 2, y = 0, top = 0, n = 0, ansRow = [];
+    var sh = sheets[s], pg = null, col = 2, y = 0, top = 0, n = 0, ansRow = [], comRow = [], part = '';
     if (opt.onStep) opt.onStep('🖨 '+sh.name+' 시험지 만드는 중… ('+(s+1)+'/'+sheets.length+')');
     var loaded = await Promise.all(sh.items.map(function(it){ return loadItem(it.examId, it.set, it.q); }));
     for (var i=0; i<sh.items.length; i++) {
       var it = sh.items[i], d = loaded[i];
-      if (!d) { missing.push(sh.name+' '+(it.caption?it.caption+' ':'')+it.q+'번'); continue; }
-      var cap = it.caption ? 13 : 0, sc = Math.min(1, CW/d.w), full = function(){ return top-BOT; };
+      if (!d) { var ms = it.common ? it.head : sh.name+' '+(it.caption?it.caption+' ':'')+it.q+'번'; if (missing.indexOf(ms)<0) missing.push(ms); continue; }
+      var sec = it.part && it.part!==part ? 30 : 0, cap = (it.head ? 24 : it.caption ? 13 : 0)+sec, sc = Math.min(1, CW/d.w), full = function(){ return top-BOT; };
       var nextCol = async function(){
         col++;
         if (col > 1) {
@@ -289,19 +291,27 @@ async function buildPdf(sheets, opt){
         y = top-6;
       };
       if (!pg) await nextCol();
+      else if (sec && it.newPage) { col = 1; await nextCol(); }
       // 풀이 자리를 남기려고 한 단에 최대 2문제
       var need = Math.max(d.h*sc+cap+24, full()/2-4);
       if (y-need < BOT-1 && y < top-6) { await nextCol(); need = Math.max(d.h*sc+cap+24, full()/2-4); }
       if (d.h*sc+cap+8 > full()) sc = (full()-cap-8)/d.h;
       var y0 = y;
-      if (cap) { await text(pg, it.caption, CX[col], y0, 7.5, 500, '#94a3b8', CW); y0 -= cap; }
+      if (sec) {
+        pg.drawRectangle({ x:CX[col]-2, y:y0-21, width:CW+2, height:21, color:it.newPage ? rgb(.86,.15,.15) : rgb(.11,.31,.85) });
+        await text(pg, it.part, CX[col]+6, y0-2.5, 11.5, 800, '#ffffff', CW-12); y0 -= sec; part = it.part;
+      }
+      if (it.head) { await text(pg, it.head, CX[col], y0, 12.5, 800, '#dc2626', CW); y0 -= 24; }
+      else if (it.caption) { await text(pg, it.caption, CX[col], y0, 7.5, 500, '#94a3b8', CW); y0 -= 13; }
       pg.drawImage(await pic(d.img), { x:CX[col], y:y0-d.h*sc, width:d.w*sc, height:d.h*sc });
-      await text(pg, String(it.label), CX[col], y0+3, 17, 800, '#0284c7');
+      if (!it.head) await text(pg, String(it.label), CX[col], y0+3, 17, 800, '#0284c7');
       y -= need;
-      ansRow.push({ label:it.label, ans:d.ans });
+      (it.common ? comRow : ansRow).push({ label:it.label, ans:d.ans, txt:it.ansText });
     }
     if (ansRow.length) keyRows.push({ name:sh.name, sub:sh.keySub||'', list:ansRow });
+    if (comRow.length && !common) common = { name:'킬러문제 (공통)', sub:'', list:comRow };
   }
+  if (common) keyRows.unshift(common);
   // 맨 뒤에 선생님용 정답표
   if (opt.answers!==false && keyRows.length) {
     var kp = null, ky = 0, newKey = async function(){ kp = doc.addPage([W,H]); await text(kp,'정답 (선생님용 — 학생에게 주지 마세요)',34,812,13,800,'#b91c1c'); ky = 780; };
@@ -311,11 +321,12 @@ async function buildPdf(sheets, opt){
       await text(kp, kr.name+(kr.sub?' · '+kr.sub:''), 34, ky, 10.5, 800, '#1e293b', 520); ky -= 19;
       var kx = 40, rowH = 16;
       for (var a=0; a<kr.list.length; a++) {
-        var e = kr.list[a], aw = e.ans ? e.ans.w : 40, ah = e.ans ? e.ans.h : 12, cell = Math.max(86, aw+34);
+        var e = kr.list[a], im = e.txt ? null : e.ans, off = String(e.label).length>2 ? 40 : 22, aw = im ? im.w : e.txt ? Math.min(220, e.txt.length*9.5) : 40, ah = im ? im.h : 12, cell = Math.max(86, aw+off+12);
         if (kx+cell > W-30) { kx = 40; ky -= rowH+4; rowH = 16; if (ky < 60) await newKey(); }
         await text(kp, e.label+')', kx, ky, 9.5, 800, '#0284c7');
-        if (e.ans) kp.drawImage(await pic(e.ans.img), { x:kx+22, y:ky-ah, width:aw, height:ah });
-        else await text(kp, '정답 없음', kx+22, ky, 8.5, 500, '#94a3b8');
+        if (im) kp.drawImage(await pic(im.img), { x:kx+off, y:ky-ah, width:aw, height:ah });
+        else if (e.txt) await text(kp, e.txt, kx+off, ky, 9.5, 600, '#111827', 220);
+        else await text(kp, '정답 없음', kx+off, ky, 8.5, 500, '#94a3b8');
         rowH = Math.max(rowH, ah); kx += cell;
       }
       ky -= rowH+14;
@@ -325,7 +336,8 @@ async function buildPdf(sheets, opt){
   return { blob:new Blob([await doc.save()], { type:'application/pdf' }), missing:missing, pages:doc.getPageCount() };
 }
 // 만든 PDF를 여는 창 — 자동으로 새 탭을 열면 브라우저가 막는 경우가 많아서 버튼으로 엶
-function showResult(r, fileName){
+// each: [{name, file, make()→blob}] 를 주면 학생별로 따로 저장하는 칸이 생김. r.notes: 노란 안내 줄들
+function showResult(r, fileName, each){
   var url = URL.createObjectURL(r.blob), bg = document.createElement('div');
   bg.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
   var box = document.createElement('div');
@@ -337,8 +349,22 @@ function showResult(r, fileName){
   var btn = 'display:block;width:100%;box-sizing:border-box;min-height:46px;line-height:46px;border:none;border-radius:10px;font-size:15px;font-weight:800;cursor:pointer;text-decoration:none;margin-top:8px;padding:0;';
   var a = el('a','🖨 열어서 인쇄하기', btn+'background:#3b6cf7;color:#fff;'); a.href = url; a.target = '_blank';
   var d = el('a','⬇ PDF 파일로 저장', btn+'background:#eff4ff;color:#1d4ed8;'); d.href = url; d.download = fileName||'오답시험지.pdf';
+  (r.notes||[]).forEach(function(t){ el('div','⚠️ '+t,'font-size:13px;color:#b45309;background:#fffbeb;border-radius:9px;padding:9px;margin-bottom:12px;text-align:left;'); });
+  if (each && each.length) {
+    var save = async function(x){ var u = URL.createObjectURL(await x.make()), l = document.createElement('a'); l.href = u; l.download = x.file; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 60000); };
+    var run = async function(b, list){
+      var t = b.textContent; b.disabled = true;
+      try { for (var i=0; i<list.length; i++) { b.textContent = '저장하는 중… ('+(i+1)+'/'+list.length+')'; await save(list[i]); await new Promise(function(ok){ setTimeout(ok, 300); }); } b.textContent = '✅ '+t.replace('✅ ',''); }
+      catch(e) { b.textContent = t; alert('저장하지 못했어요.\n'+(e.message||e)); }
+      b.disabled = false;
+    };
+    el('div','👤 학생별 PDF (정답표 없음)','font-size:14px;font-weight:800;margin:18px 0 0;text-align:left;');
+    el('button','학생별로 전부 저장 ('+each.length+'개)', btn+'background:#eff4ff;color:#1d4ed8;').onclick = function(){ run(this, each); };
+    var wrap = el('div','','display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;');
+    each.forEach(function(x){ var b = document.createElement('button'); b.textContent = x.name; b.style.cssText = 'min-height:44px;padding:0 14px;border:1.5px solid #e2e8f0;border-radius:9px;background:#fff;font-size:14px;font-weight:700;cursor:pointer;'; b.onclick = function(){ run(b, [x]); }; wrap.appendChild(b); });
+  }
   el('button','닫기', btn+'background:#f1f5f9;color:#475569;').onclick = function(){ bg.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 60000); };
   bg.appendChild(box); document.body.appendChild(bg);
 }
-window.mkWS = { SET_NAME:SET_NAME, parsePdf:parsePdf, saveSet:saveSet, fillConcepts:fillConcepts, mismatches:mismatches, buildPdf:buildPdf, showResult:showResult, clearCache:function(){ cache = {}; }, _cache:function(id,v){ cache[id]=Promise.resolve(v); } };
+window.mkWS = { SET_NAME:SET_NAME, parsePdf:parsePdf, saveSet:saveSet, fillConcepts:fillConcepts, mismatches:mismatches, buildPdf:buildPdf, showResult:showResult, loadItem:loadItem, clearCache:function(){ cache = {}; }, _cache:function(id,v){ cache[id]=Promise.resolve(v); } };
 })();
