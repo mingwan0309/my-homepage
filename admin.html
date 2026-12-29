@@ -539,7 +539,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         <div id="wsh-map" style="margin-top:12px;"></div>
         <div id="wsh-setrow" style="display:none;margin-top:16px;">
           <div style="font-size:15px;font-weight:800;margin-bottom:6px;">🖨 틀린 문제만 모아서 뽑기</div>
-          <select id="wsh-set" class="wsh-in wsh-f" onchange="wshRenderBank()"><option value="A">변형 1차로 뽑기</option><option value="B">변형 2차로 뽑기</option><option value="O">원본(틀린 그 문제)으로 뽑기</option></select>
+          <select id="wsh-set" class="wsh-in wsh-f" onchange="wshRenderBank()"><option value="A">변형 1차로 뽑기</option><option value="B">변형 2차로 뽑기</option></select>
         </div>
         <div id="wsh-bank" style="margin-top:10px;"></div>
       </div>
@@ -553,7 +553,7 @@ inp { width:100%; padding:10px 13px; border:1.5px solid #e2e8f0; border-radius:9
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <select id="wsh-top-min" class="wsh-in wsh-f" onchange="wshRenderTop()"><option value="1">1명이라도 틀린 문항</option><option value="2" selected>2명 이상 틀린 문항</option><option value="3">3명 이상 틀린 문항</option><option value="5">5명 이상 틀린 문항</option></select>
-          <select id="wsh-top-set" class="wsh-in wsh-f" onchange="wshRenderTop()"><option value="O">원본(틀린 그 문제)으로 뽑기</option><option value="A">변형 1차로 뽑기</option><option value="B">변형 2차로 뽑기</option></select>
+          <select id="wsh-top-set" class="wsh-in wsh-f" onchange="wshRenderTop()"><option value="A">변형 1차로 뽑기</option><option value="B">변형 2차로 뽑기</option></select>
         </div>
         <div id="wsh-top-list" style="margin-top:10px;"></div>
       </div>
@@ -2107,7 +2107,12 @@ function wshUnit(type){
 }
 function wshMode(m){
   wshBankMode=m;
-  document.getElementById('wsh-set').value = m==='week'?'A':'O';
+  // 한 주씩 나가는 시험지는 변형만 — 틀린 문제를 그대로 다시 내는 건 의미가 없음(2026-12-29 사용자 지시). 원본은 기간 전체(내신)에서만 고름
+  ['wsh-set','wsh-top-set'].forEach(function(id){
+    var sel=document.getElementById(id), o=sel.querySelector('[value="O"]');
+    if(m==='week'){ if(o) o.remove(); sel.value='A'; }
+    else { if(!o) sel.add(new Option('원본(틀린 그 문제)으로 뽑기','O')); sel.value='O'; }
+  });
   wshBankBar(); wshLoadBank();
 }
 function wshBankWeek(step){ wshBankOff+=step; wshBankBar(); wshLoadBank(); }
