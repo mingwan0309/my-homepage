@@ -25,6 +25,8 @@ h1{font-size:24px;font-weight:900;}
 .login label{display:block;font-size:14px;font-weight:700;margin-bottom:6px;}
 .login button{width:100%;min-height:50px;margin-top:12px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-weight:800;font-family:inherit;cursor:pointer;}
 .err{color:#dc2626;font-size:14px;font-weight:700;margin-top:10px;}
+.big{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;margin-top:8px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-weight:800;font-family:inherit;text-decoration:none;cursor:pointer;}
+#taa-list .card ol{margin:12px 0 0 20px;}#taa-list .card li{margin-bottom:16px;}
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9;align-items:center;justify-content:center;}
 .modal-bg.show{display:flex;}
 .modal{background:#fff;border-radius:18px;width:90%;}
@@ -95,6 +97,14 @@ document.getElementById('login').onsubmit = function(e){
     err.textContent = x.code === 'auth/network-request-failed' ? '인터넷 연결을 확인해주세요.' : x.code === 'auth/too-many-requests' ? '여러 번 틀려서 잠시 막혔어요. 조금 뒤 다시 해주세요.' : '비밀번호가 맞지 않아요.';
   });
 };
+// 홈페이지 쪽에서 규칙을 새로 게시하면서 지원서 부분을 빠뜨리면 여기로 옴
+var RULE = "    // 조교 지원서 (2026-12-28, v18) — 로그인 없이 새로 내는 것만 가능. 읽기·수정·삭제는 선생님만(지원자끼리·학생·조교 모두 못 봄).\n    match /ta_applications/{id} {\n      function s(k, n) { return request.resource.data[k] is string && request.resource.data[k].size() <= n; }\n      function must(k, n) { return s(k, n) && request.resource.data[k].size() > 0; }\n      function keys() {\n        return ['status','createdAt','photo','name','age','phone','area','school','major','schoolState','highSchool',\n          'csatYear','csatMath','csatMathSel','csatKor','csatEng','csatTam1','csatTam2','gpaMath','gpaAll',\n          'startDate','period','days','timeNote','career','intro'];\n      }\n      allow read, update, delete: if isTeacher();\n      allow create: if request.resource.data.keys().hasOnly(keys()) && request.resource.data.keys().hasAll(keys())\n        && request.resource.data.status == 'new'\n        && must('createdAt', 20) && must('name', 30) && must('age', 3) && must('phone', 20)\n        && must('photo', 300000) && request.resource.data.photo[0:23] == 'data:image/jpeg;base64,'\n        && s('area', 60) && must('school', 60) && must('major', 60) && must('schoolState', 20) && s('highSchool', 60)\n        && s('csatYear', 20) && must('csatMath', 10) && s('csatMathSel', 20) && s('csatKor', 10) && s('csatEng', 10)\n        && s('csatTam1', 10) && s('csatTam2', 10) && must('gpaMath', 20) && s('gpaAll', 20)\n        && must('startDate', 10) && must('period', 20) && must('days', 200) && s('timeNote', 300)\n        && s('career', 2000) && s('intro', 2000);\n    }\n";
+var RULE_HELP = '<div class="card"><b>지원서 접수가 막혀 있어요</b><p>Firebase 규칙에서 지원서 부분이 빠졌어요. 다시 넣으면 바로 열립니다.</p><ol>'
+  +'<li>지원서 규칙을 복사하세요.<button type="button" class="big" onclick="copyRule(this)">지원서 규칙 복사</button></li>'
+  +'<li>Firebase를 여세요.<a class="big" href="https://console.firebase.google.com/project/mkmath-54f5d/firestore/databases/-default-/rules" target="_blank" rel="noopener">Firebase 열기</a></li>'
+  +'<li>빨간 글씨 <b>// 홈페이지 팝업</b>을 찾아 <b>바로 위 빈 줄</b>을 누르고 붙여넣으세요. 전체 선택은 하지 마세요.</li>'
+  +'<li>맨 위의 <b>게시</b>를 누르고, 1분 뒤 아래 버튼을 누르세요.<button type="button" class="big" onclick="loadTaApply()">다시 불러오기</button></li></ol></div>';
+function copyRule(b){ navigator.clipboard.writeText(RULE).then(function(){ b.textContent='✅ 복사했어요'; }, function(){ prompt('전부 복사하세요', RULE); }); }
 function hpApi(p){
   var r;
   if (p.action === 'getTaApplications') r = db.get({ source:'server' }).then(function(s){
@@ -104,7 +114,7 @@ function hpApi(p){
   });
   else if (p.action === 'updateTaApplication') { var d = { status:p.status }; if (p.memo !== undefined) d.memo = p.memo; r = db.doc(p.id).update(d).then(function(){ return { success:true }; }); }
   else r = db.doc(p.id).delete().then(function(){ return { success:true }; });
-  return r.catch(function(e){ console.error(e); return { success:false }; });
+  return r.catch(function(e){ console.error(e); return { success:false, code:e.code }; });
 }
 function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 var taaList=[], taaCur=null;
@@ -118,7 +128,7 @@ function loadTaApply(){
   if(sel.options.length===1) Object.keys(TAA_ST).forEach(function(k){ sel.add(new Option(TAA_ST[k][0],k)); });
   if(!taaList.length) document.getElementById('taa-list').textContent='불러오는 중...';
   return hpApi({action:'getTaApplications'}).then(function(r){
-    if(!r||!r.success){ document.getElementById('taa-list').textContent='불러오지 못했어요. Firebase 규칙을 게시했는지 확인해주세요.'; return; }
+    if(!r||!r.success){ taaList=[]; if(r&&r.code==='permission-denied') document.getElementById('taa-list').innerHTML=RULE_HELP; else document.getElementById('taa-list').innerHTML='<div class="card">불러오지 못했어요. 인터넷 연결을 확인해주세요.<button type="button" class="big" onclick="loadTaApply()">다시 불러오기</button></div>'; return; }
     taaList=r.list; taaRender();
   });
 }

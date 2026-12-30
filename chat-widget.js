@@ -137,6 +137,7 @@ function init(){
     var input=document.getElementById('mk-chat-input');
     var text=input.value.trim();
     if(!text) return;
+    if(session.authId && session.authId!==session.id){ alert('이 대화는 학생과 선생님만 쓰는 곳이라 학부모님 계정에서는 전송되지 않아요. 선생님께 따로 연락 주세요.'); return; }
     input.value='';
     var db=await window.mkdbReady;
     var id=window.mkGenId('msg');
@@ -171,13 +172,13 @@ function init(){
       });
 
       // 내 질문 중 답변이 달렸는데 아직 안 본 것 — 질의응답 네비 배지
-      var navBadge=document.getElementById('qna-nav-badge');
-      if(navBadge){
+      var navBadges=['qna-nav-badge','mk-tab-qna-badge'].map(function(id){ return document.getElementById(id); }).filter(Boolean); // mk-tab-…: 아래 메뉴(student-tabbar.js)
+      if(navBadges.length){
         db.collection('qna').where('studentId','==',studentId).where('status','==','answered').get().then(function(snap){
           var seen=JSON.parse(localStorage.getItem('mkmath_qna_seen')||'[]');
           var unseenCount=0;
           snap.forEach(function(doc){ if(seen.indexOf(doc.id)<0) unseenCount++; });
-          if(unseenCount>0){ navBadge.textContent=unseenCount>9?'9+':unseenCount; navBadge.style.display='flex'; }
+          if(unseenCount>0) navBadges.forEach(function(b){ b.textContent=unseenCount>9?'9+':unseenCount; b.style.display='flex'; });
         }).catch(function(){});
       }
     }

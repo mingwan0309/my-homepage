@@ -10,9 +10,10 @@
 <meta http-equiv="Expires" content="0">
 <title>마이페이지 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=77"></script>
+<script src="firebase-api.js?v=83"></script>
 <script src="home-popup.js?v=4"></script>
-<script src="chat-widget.js" defer></script>
+<script src="student-tabbar.js?v=2" defer></script>
+<script src="chat-widget.js?v=3" defer></script>
 <script src="faq-data.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
@@ -43,6 +44,22 @@ a{text-decoration:none;}
 .quick-links{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;}
 .quick-btn{flex:1;min-width:140px;text-align:center;background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:14px 16px;font-size:14px;font-weight:800;color:#334155;box-shadow:0 1px 4px rgba(0,0,0,.06);transition:.15s;}
 .quick-btn:hover{border-color:#3b6cf7;color:#3b6cf7;background:#f8faff;}
+
+.tab-h1{font-size:24px;font-weight:900;color:#1e293b;margin:4px 2px 16px;}
+
+.wr-row{display:flex;align-items:center;gap:10px;min-height:56px;padding:10px 0;border-top:1px solid #f1f5f9;color:#1e293b;}
+.wr-row>div{flex:1;min-width:0;} .wr-row b{display:block;font-size:15px;overflow-wrap:anywhere;} .wr-row small{font-size:12px;color:#64748b;}
+.wr-tag{font-size:13px;font-weight:800;padding:5px 10px;border-radius:20px;white-space:nowrap;background:#fee2e2;color:#b91c1c;} .wr-tag.ok{background:#dcfce7;color:#15803d;}
+#wr-panel{display:none;position:fixed;inset:0;z-index:94;background:#f1f5f9;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
+body.wr-open{overflow:hidden;} body.wr-open #wr-panel{display:block;}
+.wr-in{max-width:760px;margin:0 auto;padding:12px 12px calc(150px + env(safe-area-inset-bottom));}
+.wr-back{display:inline-flex;align-items:center;min-height:44px;padding:0 14px 0 2px;font-size:16px;font-weight:700;color:#1d4ed8;}
+.wr-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;} .wr-h b{font-size:17px;} .wr-h span{font-size:12.5px;font-weight:700;color:#1d4ed8;background:#e8efff;padding:4px 10px;border-radius:20px;}
+.wr-img{border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#fff;min-height:44px;font-size:13px;color:#64748b;} .wr-img img{display:block;max-width:100%;height:auto;}
+.wr-ans{display:flex;gap:8px;margin:10px 0;} .wr-ans div{flex:1;min-width:0;border-radius:10px;padding:8px;text-align:center;overflow-wrap:anywhere;} .wr-ans small{display:block;font-size:12px;color:#64748b;} .wr-ans b{font-size:20px;}
+.wr-mine{background:#fef2f2;color:#b91c1c;} .wr-right{background:#f0fdf4;color:#15803d;}
+.wr-pt{background:#fffbeb;border-radius:10px;padding:12px;margin-bottom:10px;font-size:14px;line-height:1.65;color:#451a03;white-space:pre-wrap;overflow-wrap:anywhere;} .wr-pt b{display:block;font-size:13px;color:#92400e;margin-bottom:2px;}
+.wr-btn{width:100%;min-height:46px;border-radius:10px;border:1.5px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:800;font-family:inherit;cursor:pointer;margin-top:8px;} .wr-btn.main{background:#e8efff;border-color:#e8efff;color:#1d4ed8;}
 
 /* 탭 */
 .tab-nav{display:flex;gap:6px;margin-bottom:20px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;}
@@ -161,7 +178,7 @@ a{text-decoration:none;}
 .dash-bigbtn:hover{box-shadow:0 4px 16px rgba(59,108,247,.14);}
 .dash-bigbtn-t{font-size:15px;font-weight:800;color:#1e293b;line-height:1.35;}
 .dash-bigbtn-ic{font-size:30px;flex-shrink:0;}
-.dash-icons{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;}
+.dash-icons{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
 .dash-ic{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#475569;padding:6px 2px;}
 .dash-ic .ic{font-size:26px;}
 .dash-ic:hover{color:#3b6cf7;}
@@ -315,55 +332,80 @@ a{text-decoration:none;}
   <div class="container">
 
     <!-- 헤더 (제일 위) -->
-    <div class="dash-head">
+    <div class="dash-head" data-tab="home">
       <div class="dash-logo"><img src="logo.png" alt="로고"></div>
       <div class="dash-hello">반가워요, <b id="ph-name">—</b>님!</div>
       <div class="dash-sub" id="ph-sub">—</div>
     </div>
+
+    <!-- 아래 메뉴(student-tabbar.js): data-tab이 붙은 것은 그 칸에서만 보임. 응시할 테스트 카드는 놓치면 안 되니 일부러 안 붙임(어느 칸에서든 보임) -->
+    <h1 class="tab-h1" data-tab="lesson">수업</h1>
+    <h1 class="tab-h1" data-tab="grade">성적</h1>
+    <h1 class="tab-h1" data-tab="me">나</h1>
 
     <!-- 실시간 응시 중인 테스트 (선생님이 열었을 때만 노출, 두 번째) -->
     <div class="card" id="live-exam-card" style="display:none;border:2px solid #3b6cf7;">
       <div class="card-title"><span>📱</span> 지금 응시할 수 있는 테스트</div>
       <div id="live-exam-list"></div>
     </div>
-    <div class="card" id="live-exam-done-card" style="display:none;border:2px solid #4ade80;background:#f0fdf4;">
+    <div class="card" data-tab="home" id="live-exam-done-card" style="display:none;border:2px solid #4ade80;background:#f0fdf4;">
       <div class="card-title" style="color:#16a34a;">📝 시험 제출 결과</div>
       <div id="live-exam-done-text" style="font-size:14px;color:#1e293b;"></div>
     </div>
 
     <!-- 내 반 · 차시별 출결 (세 번째) -->
-    <div class="card">
+    <div class="card" data-tab="lesson">
       <div class="card-title"><span>🗓️</span> 출결</div>
       <div class="dash-sec-head" style="justify-content:space-between;">
         <span class="dash-class" id="dash-class">내 반</span>
-        <a href="#" onclick="openScoreHistory();return false;" style="font-size:12.5px;font-weight:700;color:#3b6cf7;white-space:nowrap;">누적성적표 &gt;</a>
+        <a href="#grade" style="font-size:12.5px;font-weight:700;color:#3b6cf7;white-space:nowrap;">누적성적표 &gt;</a>
       </div>
       <div id="att-list"><div class="spinner">불러오는 중...</div></div>
     </div>
 
+    <!-- 누적 성적표 (예전엔 팝업, 2026-12-28 아래 메뉴 "성적" 칸으로 옮김) -->
+    <div class="card" data-tab="grade">
+      <div class="card-title"><span>📊</span> 누적 성적표</div>
+      <div style="display:flex;gap:8px;margin-bottom:14px;">
+        <button type="button" id="sh-tab-hw" onclick="switchShTab('hw')" style="flex:1;min-height:44px;border-radius:10px;border:1.5px solid #3b6cf7;background:#eff4ff;color:#3b6cf7;font-size:14px;font-weight:800;cursor:pointer;">📋 과제</button>
+        <button type="button" id="sh-tab-exam" onclick="switchShTab('exam')" style="flex:1;min-height:44px;border-radius:10px;border:1.5px solid #e2e8f0;background:#fff;color:#94a3b8;font-size:14px;font-weight:800;cursor:pointer;">📝 테스트</button>
+      </div>
+      <div id="sh-exam-type-row" style="display:none;gap:8px;margin-bottom:14px;">
+        <button type="button" id="sh-type-daily" onclick="switchShExamType('daily')" style="flex:1;min-height:40px;border-radius:9px;border:1.5px solid #3b6cf7;background:#eff4ff;color:#3b6cf7;font-size:13px;font-weight:700;cursor:pointer;">데일리테스트</button>
+        <button type="button" id="sh-type-mock" onclick="switchShExamType('mock')" style="flex:1;min-height:40px;border-radius:9px;border:1.5px solid #e2e8f0;background:#fff;color:#94a3b8;font-size:13px;font-weight:700;cursor:pointer;">실전 모의고사</button>
+      </div>
+      <div id="sh-body"><div class="spinner">불러오는 중...</div></div>
+    </div>
+
+    <!-- 틀린 문제 다시보기 (폰으로 본 시험이 있을 때만) -->
+    <div class="card" data-tab="grade" id="wr-card" style="display:none;">
+      <div class="card-title"><span>❌</span> 틀린 문제 다시보기</div>
+      <div id="wr-list"></div>
+    </div>
+
     <!-- 자주 틀리는 유형 (유형이 붙은 시험 채점 결과가 있을 때만 노출, 2026-09-21 추가) -->
-    <div class="card" id="weak-type-card" style="display:none;">
+    <div class="card" data-tab="grade" id="weak-type-card" style="display:none;">
       <div class="card-title"><span>📉</span> 자주 틀리는 유형</div>
       <div id="weak-type-body"></div>
     </div>
 
     <!-- 설문조사 (응답 대상이고 아직 안 낸 설문이 있을 때만 상단에 노출) -->
-    <div class="card" id="survey-card" style="display:none;">
+    <div class="card" data-tab="home" id="survey-card" style="display:none;">
       <div class="card-title"><span>📋</span> 설문조사</div>
       <div id="survey-list"></div>
     </div>
 
     <!-- 반 숙제왕 베스트 2 (기록 있을 때만 노출) -->
-    <div id="hw-leaderboard-bar" style="display:none;background:linear-gradient(90deg,#fff7ed,#fef3c7);border:1px solid #fde68a;border-radius:12px;padding:10px 14px;margin-bottom:16px;font-size:13px;font-weight:700;color:#92400e;text-align:center;"></div>
+    <div data-tab="home" id="hw-leaderboard-bar" style="display:none;background:linear-gradient(90deg,#fff7ed,#fef3c7);border:1px solid #fde68a;border-radius:12px;padding:10px 14px;margin-bottom:16px;font-size:13px;font-weight:700;color:#92400e;text-align:center;"></div>
 
     <!-- 다음 시간까지의 과제 (등록된 게시글이 있을 때만 노출) -->
-    <div class="card" id="assignment-card" style="display:none;">
+    <div class="card" data-tab="home" id="assignment-card" style="display:none;">
       <div class="card-title"><span>📋</span> 다음 시간까지의 과제</div>
       <div id="assignment-area"></div>
     </div>
 
     <!-- 숙제 현황 (기록이 있는 학생만 노출) -->
-    <div class="card" id="hw-status-card" style="display:none;">
+    <div class="card" data-tab="home" id="hw-status-card" style="display:none;">
       <div class="card-title"><span>📝</span> 내 숙제 <span id="hw-badge" class="hw-badge-count" style="display:none;"></span></div>
       <div id="hw-list-needs" class="hw-grid"></div>
       <button type="button" class="vid-drop-head" id="hw-done-toggle" onclick="toggleAttDrop(this)" style="display:none;margin-top:8px;"><span id="hw-done-toggle-label">완료된 숙제 보기</span><span class="vid-drop-arrow">▾</span></button>
@@ -372,20 +414,20 @@ a{text-decoration:none;}
     <input type="file" id="hw-file-input" accept="image/*" multiple style="display:none;" onchange="onHwFileSelected(event)">
 
     <!-- 재시험/보충 필요 시험 (해당되는 학생만 노출) -->
-    <div class="card" id="exam-status-card" style="display:none;">
+    <div class="card" data-tab="home" id="exam-status-card" style="display:none;">
       <div class="card-title"><span>📝</span> 시험 피드백 <span id="exam-badge" class="hw-badge-count" style="display:none;"></span></div>
       <div id="exam-list" style="margin-top:8px;"></div>
     </div>
     <input type="file" id="exam-file-input" accept="image/*" multiple style="display:none;" onchange="onExamFileSelected(event)">
 
     <!-- 의무클리닉 (해당되는 학생만 노출) -->
-    <div class="card" id="mc-status-card" style="display:none;">
+    <div class="card" data-tab="home" id="mc-status-card" style="display:none;">
       <div class="card-title"><span>⏰</span> 의무클리닉</div>
       <div id="mc-status-area"></div>
     </div>
 
-    <!-- 공부모드 (2026-11-20) — 학부모 계정에는 안 보임 -->
-    <div class="card" id="study-card" style="display:none;">
+    <!-- 공부모드 (2026-11-20) — 학부모 계정에는 기록만 보임(시작 버튼 없음) -->
+    <div class="card" data-tab="me" id="study-card" style="display:none;">
       <div class="card-title"><span>📚</span> 공부모드</div>
       <div class="study-stat">
         <div><b id="study-today">0분</b><span>오늘 집중</span></div>
@@ -393,11 +435,11 @@ a{text-decoration:none;}
       </div>
       <div id="study-last" style="font-size:13px;color:#475569;margin-bottom:10px;display:none;"></div>
       <button class="study-start-btn" onclick="studyStart()">▶ 공부 시작</button>
-      <div style="font-size:12px;color:#94a3b8;margin-top:8px;line-height:1.6;">공부하는 동안 이 화면을 켜 두세요. 다른 앱으로 나가거나 화면을 끄면 <b style="color:#dc2626;">나간 시간이 선생님께 기록</b>돼요.</div>
+      <div id="study-hint" style="font-size:12px;color:#94a3b8;margin-top:8px;line-height:1.6;">공부하는 동안 이 화면을 켜 두세요. 다른 앱으로 나가거나 화면을 끄면 <b style="color:#dc2626;">나간 시간이 선생님께 기록</b>돼요.</div>
     </div>
 
     <!-- 예약 / 채팅 -->
-    <div class="dash-row2">
+    <div class="dash-row2" data-tab="home">
       <a href="clinic.html" class="dash-bigbtn">
         <div class="dash-bigbtn-t">클리닉<br>예약하기</div><div class="dash-bigbtn-ic">🏥</div>
       </a>
@@ -408,38 +450,39 @@ a{text-decoration:none;}
     </div>
 
     <!-- 미니게임 -->
-    <div class="card" id="game-card">
+    <div class="card" data-tab="home" id="game-card">
       <div class="card-title"><span>🎮</span> 미니게임 <span id="game-dday-badge" style="margin-left:auto;background:#fef2f2;color:#dc2626;font-size:11px;font-weight:800;padding:3px 10px;border-radius:20px;"></span></div>
       <div id="game-card-lb" style="margin-bottom:10px;"></div>
       <a href="game.html" id="game-card-btn" style="display:block;text-align:center;min-height:44px;line-height:44px;border-radius:10px;background:#3b6cf7;color:#fff;font-size:14px;font-weight:800;">도전하러 가기</a>
     </div>
 
     <!-- 강의 자료 -->
-    <div class="card">
+    <div class="card" data-tab="lesson">
       <div class="card-title"><span>📚</span> 강의 자료</div>
       <div id="mat-area"><div class="spinner">불러오는 중...</div></div>
     </div>
 
     <!-- 하단 아이콘 -->
-    <div class="card">
+    <a href="textbook.html" class="dash-home" data-tab="lesson">📖 부교재 해설 강의 보기</a>
+
+    <div class="card" data-tab="me">
       <div class="dash-icons">
         <a href="#" onclick="openChat();return false;" class="dash-ic"><div class="ic">💬</div><div>1:1 문의</div></a>
         <a href="reviews.html" class="dash-ic"><div class="ic">😊</div><div>수강후기</div></a>
         <a href="#" onclick="openTypoModal();return false;" class="dash-ic"><div class="ic">✏️</div><div>정정사항</div></a>
-        <a href="textbook.html" class="dash-ic"><div class="ic">📖</div><div>부교재 강의</div></a>
       </div>
     </div>
 
     <!-- 자주 묻는 질문 -->
-    <div class="card">
+    <div class="card" data-tab="me">
       <div class="card-title"><span>❓</span> 자주 묻는 질문</div>
       <div id="faq-area"></div>
     </div>
 
-    <a href="index.html?home=1" class="dash-home">🏠 김민관 홈페이지 보기</a>
+    <a href="index.html?home=1" class="dash-home" data-tab="me">🏠 김민관 홈페이지 보기</a>
 
     <!-- 푸터 -->
-    <div class="dash-foot">
+    <div class="dash-foot" data-tab="me">
       <button onclick="openPwModal()">비밀번호 변경</button>
       <span>|</span>
       <button onclick="doLogout()">로그아웃</button>
@@ -470,24 +513,13 @@ a{text-decoration:none;}
   </div>
 </div>
 
-<!-- 누적 성적표 -->
-<div id="score-history-modal" class="pw-modal-bg" onclick="if(event.target===this)closeScoreHistory()">
-  <div style="background:#fff;border-radius:16px;padding:20px 18px;width:100%;max-width:480px;max-height:85vh;overflow-y:auto;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <div style="font-weight:800;font-size:16px;">📊 누적 성적표</div>
-      <button onclick="closeScoreHistory()" style="background:none;border:none;font-size:20px;color:#94a3b8;cursor:pointer;">✕</button>
-    </div>
-    <div style="display:flex;gap:8px;margin-bottom:14px;">
-      <button type="button" id="sh-tab-hw" onclick="switchShTab('hw')" style="flex:1;min-height:44px;border-radius:10px;border:1.5px solid #3b6cf7;background:#eff4ff;color:#3b6cf7;font-size:14px;font-weight:800;cursor:pointer;">📋 과제</button>
-      <button type="button" id="sh-tab-exam" onclick="switchShTab('exam')" style="flex:1;min-height:44px;border-radius:10px;border:1.5px solid #e2e8f0;background:#fff;color:#94a3b8;font-size:14px;font-weight:800;cursor:pointer;">📝 테스트</button>
-    </div>
-    <div id="sh-exam-type-row" style="display:none;gap:8px;margin-bottom:14px;">
-      <button type="button" id="sh-type-daily" onclick="switchShExamType('daily')" style="flex:1;min-height:40px;border-radius:9px;border:1.5px solid #3b6cf7;background:#eff4ff;color:#3b6cf7;font-size:13px;font-weight:700;cursor:pointer;">데일리테스트</button>
-      <button type="button" id="sh-type-mock" onclick="switchShExamType('mock')" style="flex:1;min-height:40px;border-radius:9px;border:1.5px solid #e2e8f0;background:#fff;color:#94a3b8;font-size:13px;font-weight:700;cursor:pointer;">실전 모의고사</button>
-    </div>
-    <div id="sh-body"><div class="spinner">불러오는 중...</div></div>
-  </div>
-</div>
+<!-- 틀린 문제 다시보기 — 시험 하나 자세히 (주소 #grade/시험id 라서 폰 뒤로가기로 닫힘) -->
+<div id="wr-panel"><div class="wr-in">
+  <a href="#grade" class="wr-back">‹ 성적</a>
+  <h1 class="tab-h1" id="wr-title" style="margin-bottom:4px;"></h1>
+  <div id="wr-sub" style="font-size:14px;color:#64748b;margin:0 2px 14px;"></div>
+  <div id="wr-body"></div>
+</div></div>
 
 <!-- 테스트 응시 -->
 <div id="live-exam-modal" class="pw-modal-bg" onclick="if(event.target===this)closeLiveExam()">
@@ -656,24 +688,99 @@ function renderWeakTypes(){
   }
 }
 
+// ── 틀린 문제 다시보기 (2026-12-28) ──
+var wrAll=false, wrTok=0;
+async function wrLoadList(){
+  var card=document.getElementById('wr-card');
+  try{
+    var r=await fetch(SU+'?action=getMyWrongReview&studentId='+encodeURIComponent(session.id)).then(function(x){return x.json();});
+    if(!r.success) throw new Error(r.error||r.msg||'');
+    card.style.display=r.exams.length?'':'none';
+    var l=wrAll?r.exams:r.exams.slice(0,5);
+    document.getElementById('wr-list').innerHTML=l.map(function(e){
+      var t='<div><b>'+escHtml(e.name)+'</b><small>'+escHtml(e.date)+(e.count?' · '+e.count+'문항':'')+'</small></div>';
+      return e.wrong ? '<a class="wr-row" href="#grade/'+encodeURIComponent(e.examId)+'">'+t+'<span class="wr-tag">'+e.wrong+'개 틀림</span><span style="font-size:20px;color:#94a3b8;">›</span></a>'
+        : '<div class="wr-row">'+t+'<span class="wr-tag ok">다 맞음 🎉</span></div>';
+    }).join('')+(r.exams.length>l.length?'<button class="wr-btn" onclick="wrAll=true;wrLoadList()">지난 시험 더 보기 ('+(r.exams.length-l.length)+')</button>':'');
+  }catch(e){ console.warn('[틀린 문제 다시보기]',e); }
+}
+function wrRoute(){
+  var id=(location.hash.match(/^#grade\/(.+)$/)||[])[1];
+  document.body.classList.toggle('wr-open',!!id);
+  if(id) wrOpen(decodeURIComponent(id));
+}
+function wrShow(v,type){ v=String(v); return v==='' ? '안 씀' : (type!=='short' && /^[1-5]$/.test(v)) ? '①②③④⑤'[v-1] : v; }
+// 폰에서 글씨가 크게 보이게 그림의 양옆 빈 곳을 잘라내고 화면 폭에 맞춰 키움
+function wrTrim(im,w){
+  var c=document.createElement('canvas'), g=c.getContext('2d',{willReadFrequently:true}), W=c.width=im.naturalWidth, H=c.height=im.naturalHeight, l=W, r=0;
+  g.drawImage(im,0,0); var d=g.getImageData(0,0,W,H).data;
+  for(var y=0;y<H;y++) for(var x=0;x<W;x++){ var i=(y*W+x)*4; if(d[i+3]>40 && d[i]+d[i+1]+d[i+2]<640){ if(x<l) l=x; if(x>r) r=x; } }
+  if(r<=l) return;
+  l=Math.max(0,l-6); r=Math.min(W,r+7); im.style.width=Math.round((r-l)/W*w*1.85)+'px';
+  if(l<4 && r>W-4) return;
+  c.width=r-l; g.fillStyle='#fff'; g.fillRect(0,0,r-l,H); g.drawImage(im,-l,0); im.src=c.toDataURL('image/png');
+}
+async function wrPic(examId,set,q,box){
+  box.textContent='불러오는 중...';
+  try{
+    var d=await (await window.mkdbReady).collection('exam_keys').doc(examId+'__'+set+'__'+q).get();
+    if(!d.exists){ box.textContent=set==='S'?'이 문제는 해설이 없어요.':'문제 그림이 없어요.'; return null; }
+    var im=new Image(); im.alt=q+'번 '+(set==='S'?'해설':'문제'); im.src=d.data().img; await im.decode();
+    wrTrim(im,d.data().w);
+    box.textContent=''; box.appendChild(im); return d.data().img;
+  }catch(e){ console.warn('[틀린 문제 그림]',e); box.textContent='그림을 불러오지 못했어요.'; return null; }
+}
+async function wrOpen(examId){
+  var tok=++wrTok, body=document.getElementById('wr-body'), title=document.getElementById('wr-title'), sub=document.getElementById('wr-sub'), r;
+  title.textContent='틀린 문제'; sub.textContent=''; body.innerHTML='<div class="spinner">불러오는 중...</div>'; document.getElementById('wr-panel').scrollTop=0;
+  try{ r=await fetch(SU+'?action=getMyWrongDetail&studentId='+encodeURIComponent(session.id)+'&examId='+encodeURIComponent(examId)).then(function(x){return x.json();}); }catch(e){ r={}; }
+  if(tok!==wrTok) return;
+  if(!r.success){ body.innerHTML='<div class="empty-msg"></div>'; body.firstChild.textContent=r.msg||'불러오지 못했어요. 잠시 후 다시 눌러 주세요.'; return; }
+  title.textContent=r.name; sub.textContent='틀린 문제 '+r.items.length+'개'; body.textContent='';
+  r.items.forEach(function(it){
+    var c=document.createElement('div'), img=null; c.className='card';
+    c.innerHTML='<div class="wr-h"><b>'+Number(it.q)+'번</b>'+(it.category?'<span>'+escHtml(it.category)+'</span>':'')+'</div>'+(it.img?'<div class="wr-img"></div>':'')
+      +'<div class="wr-ans"><div class="wr-mine"><small>내가 쓴 답</small><b>'+escHtml(wrShow(it.mine,it.type))+'</b></div><div class="wr-right"><small>정답</small><b>'+escHtml(it.correct.map(function(x){return wrShow(x,it.type);}).join(', ')||'-')+'</b></div></div>'
+      +(it.point?'<div class="wr-pt"><b>💡 개념 포인트</b>'+escHtml(it.point)+'</div>':'');
+    body.appendChild(c);
+    var got=it.img?wrPic(examId,'O',it.q,c.querySelector('.wr-img')):Promise.resolve(null); got.then(function(u){ img=u; });
+    if(it.sol){
+      var b=document.createElement('button'), box=null; b.className='wr-btn main'; b.textContent='📖 해설 보기'; c.appendChild(b);
+      b.onclick=function(){
+        if(box){ var off=box.style.display==='none'; box.style.display=off?'':'none'; b.textContent=off?'📖 해설 접기':'📖 해설 보기'; return; }
+        box=document.createElement('div'); box.className='wr-img'; box.style.marginTop='8px'; b.after(box); b.textContent='📖 해설 접기'; wrPic(examId,'S',it.q,box);
+      };
+    }
+    if(!isPreviewMode){ // 미리보기에서 누르면 선생님용 질의응답이 열려서 뺌
+      var a=document.createElement('button'); a.className='wr-btn'; a.textContent='💬 이 문제 질문하기'; c.appendChild(a);
+      a.onclick=function(){
+        var v={ title:'['+r.name+'] '+it.q+'번 질문이요', img:img };
+        try{ sessionStorage.setItem('mk_qna_ask',JSON.stringify(v)); }catch(e){ v.img=null; try{ sessionStorage.setItem('mk_qna_ask',JSON.stringify(v)); }catch(e2){} }
+        location.href='qna.html';
+      };
+    }
+  });
+}
+
 // ── 누적 성적표 ──
 var shData = null; // { examGroups:{name:[...]}, hwGroups:{name:[...]} }
 var HW_PASS_LABEL={complete:'완료',partial:'일부미이행',incomplete:'미이행',notsub:'미제출',na:'해당없음'};
 var HW_PASS_PCT={complete:100,partial:50,incomplete:15,notsub:0};
 var HW_PASS_COLOR={complete:'#16a34a',partial:'#ca8a04',incomplete:'#dc2626',notsub:'#cbd5e1',na:'#94a3b8'};
-var shTab='hw', shExamType='daily';
-async function openScoreHistory(){
-  document.getElementById('score-history-modal').classList.add('show');
-  document.getElementById('sh-body').innerHTML='<div class="spinner">불러오는 중...</div>';
+var shTab='exam', shExamType='daily';
+// 성적 칸을 열 때마다 최신으로 불러옴(이미 보이던 내용은 새로 올 때까지 그대로 둠)
+var myPageReady=false;
+window.onMkTab=function(k){ if(k==='grade' && myPageReady){ loadScoreHistory(); wrLoadList(); } };
+async function loadScoreHistory(){
   try{
     var r = await fetch(SU+'?action=getMyScoreHistory&studentId='+encodeURIComponent(session.id)+'&classId='+encodeURIComponent(session.classId||'')).then(function(res){return res.json();});
+    if(r.success===false) throw new Error(r.error||'');
     shData = r;
     switchShTab(shTab);
   }catch(e){
-    document.getElementById('sh-body').innerHTML='<div class="empty-msg">불러오지 못했어요.</div>';
+    if(!shData) document.getElementById('sh-body').innerHTML='<div class="empty-msg">'+'불러오지 못했어요. 잠시 후 다시 눌러 주세요.'+'</div>';
   }
 }
-function closeScoreHistory(){ document.getElementById('score-history-modal').classList.remove('show'); }
 function switchShTab(tab){
   shTab = tab;
   var hwBtn=document.getElementById('sh-tab-hw'), exBtn=document.getElementById('sh-tab-exam');
@@ -796,6 +903,8 @@ function shExamChartSvg(list){
 }
 
 var isPreviewMode = false;
+// 학부모 번호로 로그인했는지 — 보는 것은 학생과 똑같고, 시험 응시·공부 시작·설문 제출만 학생 본인 것 (2026-12-29)
+function isParentLogin(){ return !isPreviewMode && !!(session && session.authId && session.authId!==session.id); }
 document.addEventListener('DOMContentLoaded', async function(){
   var urlParams = new URLSearchParams(location.search);
   var previewId = urlParams.get('previewStudentId');
@@ -846,7 +955,10 @@ document.addEventListener('DOMContentLoaded', async function(){
     await refreshSessionClass();
   }
 
-loadInfo();
+  myPageReady=true;
+  if(window.mkTabNow && mkTabNow()==='grade'){ loadScoreHistory(); wrLoadList(); }
+  window.addEventListener('hashchange', wrRoute); wrRoute();
+  loadInfo();
   loadAttendance();
   loadClassMaterials();
   loadMyMandatoryClinic();
@@ -1326,6 +1438,7 @@ async function loadMySurveys(){
 function escHtmlSv(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function svJsEsc(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
 function openSvAnswer(id){
+  if(isParentLogin()){ alert('설문은 학생 본인 아이디로 로그인해야 제출할 수 있어요.'); return; }
   svAnswering=mySurveys.find(function(x){return x.id===id;});
   if(!svAnswering) return;
   svAnswers=JSON.parse(JSON.stringify(svAnswering.myAnswers||{}));
@@ -2590,12 +2703,12 @@ function studySync(){ if(studyS) studyPost('studyUpdate', studyPayload()).catch(
 async function loadStudyCard(){
   var card=document.getElementById('study-card');
   if(!card || !session) return;
-  // 학부모 로그인(authId가 학생 번호와 다름)에는 안 보여줌
-  if(!isPreviewMode && session.authId && session.authId!==session.id) return;
+  var parent=isParentLogin(); // 학부모는 자녀 기록만 보고, 시작 버튼은 없음
   card.style.display='block';
+  if(parent){ card.querySelector('.study-start-btn').style.display='none'; document.getElementById('study-hint').textContent='자녀가 공부모드로 공부한 시간이에요.'; }
   if(isPreviewMode) return; // 미리보기는 선생님 계정이라 기록을 만들면 안 됨 — 카드 모양만 보여줌
   try{
-    var r=await fetch(SU+'?action=getMyStudy').then(function(x){return x.json();});
+    var r=await fetch(SU+'?action=getMyStudy'+(parent?'&parentView=1&studentId='+encodeURIComponent(session.id):'')).then(function(x){return x.json();});
     if(!r||!r.success) return;
     document.getElementById('study-today').textContent=studyFmtMin(r.todayMs);
     document.getElementById('study-week').textContent=studyFmtMin(r.weekMs);
@@ -2604,7 +2717,7 @@ async function loadStudyCard(){
       el.style.display='block';
       el.innerHTML='최근 공부: '+escHtml((l.date||'').slice(5).replace('-','/'))+' '+studyHM(l.startAt)+'~'+studyHM(l.endAt)+' · 집중 <b>'+studyFmtMin(l.focusMs)+'</b> · 나감 <b>'+(l.leaveCount||0)+'번</b>';
     }
-    if(r.active) studyResume(r.active);
+    if(r.active && !parent) studyResume(r.active);
   }catch(e){ console.warn('[공부모드] 불러오기 실패', e); }
 }
 function studyResume(a){

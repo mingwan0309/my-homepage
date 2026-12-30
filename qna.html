@@ -11,8 +11,9 @@
 <script>['gesturestart','gesturechange','gestureend'].forEach(function(ev){document.addEventListener(ev,function(e){e.preventDefault();},{passive:false});});</script>
 <title>질의응답 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=77"></script>
-<script src="chat-widget.js" defer></script>
+<script src="firebase-api.js?v=83"></script>
+<script src="student-tabbar.js?v=2" defer></script>
+<script src="chat-widget.js?v=3" defer></script>
 <script src="hw-player.js?v=2" defer></script>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
@@ -338,7 +339,24 @@ window.addEventListener('DOMContentLoaded', function() {
     document.getElementById('myquestions-wrap').classList.add('hidden');
   }
   showList();
+  askFromWrongReview();
 });
+
+// 마이페이지 "틀린 문제 다시보기 → 이 문제 질문하기"로 온 경우: 제목과 문제 그림을 미리 채워 글쓰기를 엶 (2026-12-28)
+async function askFromWrongReview() {
+  let v = null; try { v = JSON.parse(sessionStorage.getItem('mk_qna_ask') || 'null'); sessionStorage.removeItem('mk_qna_ask'); } catch(e) {}
+  if (!v || session.role !== 'student') return;
+  showWrite();
+  document.getElementById('write-title').value = v.title || '';
+  if (!v.img) return;
+  const btn = document.getElementById('write-save-btn'); // 그림이 다 올라가기 전에 저장되면 그림이 빠지므로 잠깐 막음
+  btn.disabled = true; btn.textContent = '문제 그림 넣는 중...';
+  try {
+    const b = await (await fetch(v.img)).blob();
+    await insertImages([new File([b], 'problem', { type: b.type })], 'write');
+    document.getElementById('write-editor').insertAdjacentHTML('beforeend', '<div><br></div>');
+  } finally { btn.disabled = false; btn.textContent = '저장'; }
+}
 
 /* ========= VIEWS ========= */
 function showView(name) {

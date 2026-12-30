@@ -15,6 +15,7 @@ function doPost(e) {
     if (data.action === 'aiHwVideo') return json(aiHwVideo(data));
     if (data.action === 'aiReadAnswerKey') return json(aiReadAnswerKey(data));
     if (data.action === 'aiClassifyExam') return json(aiClassifyExam(data));
+    if (data.action === 'aiConceptPoints') return json(aiConceptPoints(data));
     if (data.action === 'getFileBase64') {
       // 큰 파일(수 MB)을 한 번에 통째로 응답하면 Apps Script가 내부적으로
       // script.googleusercontent.com 으로 리다이렉트시키는데, 이 리다이렉트가
@@ -1128,7 +1129,7 @@ function runMcTailTasks() {
     Logger.log('[runAutoCompleteHourly 호출] 오류: ' + err);
   }
 
-  // 주간 요약 알림톡(화요일 낮)도 같은 5분 트리거에 얹음 (2026-09-27 추가).
+  // 주간 요약 알림톡(일요일 낮)도 같은 5분 트리거에 얹음 (2026-09-27 추가).
   // 원래 "주 단위 화요일" 전용 트리거에만 의존했는데 그 트리거도 등록돼 있지 않아서 한 번도 안 나갔음.
   try {
     runWeeklySummaryIfDue();
@@ -1421,11 +1422,11 @@ function sendExamPrepNow() {
   return ep ? sendExamPrep(ep.week, ep.startMonth) : sendExamPrep(1, 10);
 }
 
-// 화요일 낮 12시대에 주간 요약을 딱 한 번 보냄. 날짜를 ScriptProperties에 남겨 그날 두 번 나가지 않게 막음.
+// 일요일 낮 12시대(2026-12-27 화→일 변경)에 주간 요약을 딱 한 번 보냄. 날짜를 ScriptProperties에 남겨 그날 두 번 나가지 않게 막음.
 // (발송 대상은 sendWeeklySummary 안에서 선생님 번호 1명으로 고정 — 여기서 대상을 늘리지 말 것.)
 function runWeeklySummaryIfDue() {
   var today = mcTodayInfoSeoul();
-  if (today.dayName !== '화') return;
+  if (today.dayName !== '일') return;
   var kstNow = new Date(Date.now() + 9 * 60 * 60 * 1000);
   var hour = kstNow.getUTCHours();
   if (hour < WEEKLY_SUMMARY_HOUR || hour >= WEEKLY_SUMMARY_HOUR + 1) return;
@@ -1509,7 +1510,7 @@ function sendClinicHourReminders() {
 // 학생이 숙제 증빙(hw_status) 또는 재시험 증빙(scores) 사진을 올렸는데 선생님/조교가
 // 6시간 안에 확인해서 완료 처리를 안 하면, 자동으로 완료 처리해줌 — 트리거에 등록해서
 // 1시간마다 실행시키는 함수(의무클리닉 1시간 전 알림 트리거와는 별개로 새로 등록 필요).
-var WEEKLY_SUMMARY_HOUR = 12; // 주간 요약을 보낼 시각(한국시간 12시대). 화요일 낮 = 사용자 쉬는 날
+var WEEKLY_SUMMARY_HOUR = 12; // 주간 요약을 보낼 시각(한국시간 12시대). 요일은 runWeeklySummaryIfDue의 '일'
 var HW_AUTO_COMPLETE_HOURS = 6;
 // 한쪽이 실패해도 다른 쪽은 돌리되, 실패했으면 마지막에 오류를 다시 던져서
 // runAutoCompleteHourly가 "이번 시간 했음" 표시를 남기지 않게 함(= 5분 뒤 다시 시도).
@@ -1569,9 +1570,66 @@ function autoCompleteOldExamProofs() {
 }
 
 // ── 주간 요약 알림톡 (2026-09-16 추가) ──
-// 화요일 낮에 주 1회 트리거로 실행 — 선생님 번호로만 요약 1통을 보냄.
+// 일요일 낮에 주 1회 5분 트리거 안에서 실행 — 선생님 번호로만 요약 1통을 보냄.
 // 학생 기록은 전혀 건드리지 않고 숫자만 세서 보내는 구조라, 계산이 틀려도 사고가 안 나는 안전한 자동화.
 // ⚠️ 발송 대상은 반드시 선생님 본인(TEACHER_NOTIFY_PHONE) 1명뿐 — 학생/학부모에게는 절대 보내지 말 것.
+var NAESIN_REPORT_FROM = '2027-02-15'; // 이 날짜부터 일요일마다 내신 오답 현황을 같이 보고
+function dashAdd(s, n) { var d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function dashOf(s) { return String(s || '').replace(/\./g, '-').slice(0, 10); }
+// 길면 앞의 몇 줄만 + "외 N명"
+function capLines(list, max) { return list.slice(0, max).concat(list.length > max ? ['· 외 ' + (list.length - max) + '명'] : []); }
+// 이번 주(오늘=일요일 ~ 토요일)에 시험 본 지 2주가 되는 학생 + 내신 오답 개수.
+// ⚠ 규칙은 firebase-api.js getReviewDue/wrongStatus/getWrongBank와 같아야 함 — 한쪽만 고치지 말 것.
+// ⚠ exam_keys는 문제 그림이 들어 있어 매우 크므로 여기서 절대 통째로 읽지 말 것(문항 수는 exams.setA/setB에 있음).
+function buildWrongSheetLines(todayStr, students, sessions, scores) {
+  var exams = {}, ses = {}, sc = {}, sb = {}, to = dashAdd(todayStr, 6), lines = [];
+  sessions.forEach(function(s){ ses[s.id] = s; });
+  firestoreListAll('exams').forEach(function(e){ if (e.examType !== 'mock') exams[e.id] = e; });
+  scores.forEach(function(r){ if (r.examId) sc[r.examId + '__' + r.studentId] = r; });
+  firestoreListAll('exam_submissions').forEach(function(r){ sb[r.examId + '__' + r.studentId] = r; });
+  function status(eid, sid, date) {
+    var a = sc[eid + '__' + sid], b = sb[eid + '__' + sid];
+    var took = !!b || !!(a && a.pass !== 'absent' && ((a.score !== '' && a.score != null) || Array.isArray(a.wrongQuestions)));
+    if (!took) return { none: !a, full: true, date: date, n: 0 };
+    var w = (a && Array.isArray(a.wrongQuestions) && a.pass !== 'absent') ? a.wrongQuestions : ((b && b.selfWrongQuestions) || []);
+    return { full: false, date: b && b.submittedAtMs ? new Date(Number(b.submittedAtMs) + 9 * 3600000).toISOString().slice(0, 10) : date, n: w.length };
+  }
+  var stu = students.filter(function(s){ return s.role === 'student' && s.active !== false; });
+
+  var due = {}, noB = {};
+  Object.keys(exams).forEach(function(eid){
+    var e = exams[eid], s = ses[e.sessionId], date = s && dashOf(s.date);
+    if (!s || s.deleted === true || !date || date < dashAdd(todayStr, -60) || date > to) return;
+    if (!(Number(e.setA || 0) + Number(e.setB || 0))) return;
+    stu.forEach(function(t){
+      if (String(t.classId || '') !== String(s.classId) && !sb[eid + '__' + t.id]) return;
+      var st = status(eid, t.id, date);
+      if (st.none && dashOf(t.createdAt) > date) return;
+      var d = dashAdd(st.date, 14);
+      if (d < todayStr || d > to || (!st.full && !st.n)) return;
+      if (!Number(e.setB || 0)) { noB[e.name || '시험'] = 1; return; }
+      (due[t.id] = due[t.id] || { name: t.name || t.id, list: [] }).list.push(st.full ? '전 문항' : st.n + '문제');
+    });
+  });
+  var dueLines = Object.keys(due).map(function(k){ return '· ' + due[k].name + ' ' + due[k].list.join(' + '); }).sort();
+  if (dueLines.length) lines.push('', '[이번 주 2주 복습 시험지 ' + dueLines.length + '명]', capLines(dueLines, 12).join('\n'));
+  if (Object.keys(noB).length) lines.push('· 변형 2차를 안 올린 시험: ' + Object.keys(noB).slice(0, 3).join(', '));
+
+  if (todayStr >= NAESIN_REPORT_FROM) {
+    var cnt = stu.map(function(t){ return { id: t.id, name: t.name || t.id, n: 0 }; }), at = {};
+    cnt.forEach(function(c){ at[c.id] = c; });
+    scores.forEach(function(r){
+      var e = exams[r.examId]; if (!e || !at[r.studentId]) return;
+      at[r.studentId].n += status(r.examId, r.studentId, '').n;
+    });
+    var top = cnt.filter(function(c){ return c.n > 0; }).sort(function(a, b){ return b.n - a.n; });
+    if (top.length) lines.push('', '[내신 대비 — 쌓인 오답]', capLines(top.map(function(c){ return '· ' + c.name + ' ' + c.n + '문제'; }), 12).join('\n'));
+  }
+  if (lines.length) lines.push('', '뽑기: 관리 페이지 → 관리 → 오답 시험지');
+  return lines;
+}
+// 편집기에서 직접 실행하면 주간 요약 1통을 지금 바로 보냄(확인용)
+function sendWeeklySummaryNow() { sendWeeklySummary(); }
 function sendWeeklySummary() {
   try {
     var todayStr = mcTodayInfoSeoul().dateStr;
@@ -1580,11 +1638,13 @@ function sendWeeklySummary() {
 
     // 학생 이름 표
     var nameById = {};
-    firestoreListAll('students').forEach(function(s){ nameById[s.id] = s.name || s.id; });
+    var studentsAll = firestoreListAll('students');
+    studentsAll.forEach(function(s){ nameById[s.id] = s.name || s.id; });
 
     // 1) 지난 7일 결석 — attendance에는 날짜가 없고 sessionId만 있어서 sessions의 date로 기간을 판단함
     var sesInRange = {};
-    firestoreListAll('sessions').forEach(function(s){ if (s.deleted !== true && inRange(s.date)) sesInRange[s.id] = true; });
+    var sessionsAll = firestoreListAll('sessions');
+    sessionsAll.forEach(function(s){ if (s.deleted !== true && inRange(s.date)) sesInRange[s.id] = true; });
     var absentNames = [];
     firestoreListAll('attendance').forEach(function(a){
       if (!sesInRange[a.sessionId]) return;
@@ -1633,6 +1693,9 @@ function sendWeeklySummary() {
       lines.push('');
       lines.push('밀린 것 없이 다 처리됐어요!');
     }
+    // 오답 시험지 쪽에서 오류가 나도 기존 요약은 그대로 나가게 따로 감쌈
+    try { lines = lines.concat(buildWrongSheetLines(todayStr, studentsAll, sessionsAll, scoresAll)); }
+    catch (err) { Logger.log('[buildWrongSheetLines] 오류: ' + err); }
 
     var result = sendAlimtalkMessages([{
       phone: TEACHER_NOTIFY_PHONE,
@@ -2633,6 +2696,49 @@ function aiReadAnswerKey(data) {
 // session.html 답안 등록 창의 "🏷 시험지 올려서 유형 붙이기"가 호출. 선생님이 관리 페이지에 등록한 유형 이름 목록(types)을
 // 그대로 넘겨주면 Gemini가 문항마다 그 목록 중 하나를 골라 [{q, category}]로 돌려줌. 목록에 없는 이름은 클라이언트가 버림.
 // 학생별 "자주 틀리는 유형" 집계용이라 정답을 만들거나 풀지 않음 — 유형만 붙임.
+// ── 유형별 개념 포인트 (2026-12-28) ── 학생 "틀린 문제 다시보기"에 붙는 짧은 개념 정리.
+// 글만 주고받고, 유형마다 한 번만 만들어 홈페이지가 problem_types.point에 저장하므로 비용이 거의 안 든다.
+var AI_CONCEPT_SYSTEM = [
+  '너는 한국 고등학교 수학 선생님이다. 문제 유형 이름을 보고, 그 유형을 틀린 학생이 다시 봐야 할 개념 포인트를 쓴다.',
+  '유형마다 2~3줄, 전체 130자 이내. 첫 줄은 꼭 알아야 할 정의나 공식, 다음 줄은 푸는 순서나 자주 하는 실수.',
+  '줄은 \\n으로 나눈다. 인사말·격려·번호·마크다운·LaTeX 금지. 수식은 x², √2, ≤, ∈, ⊂, a/b 같은 일반 글자로 쓴다.',
+  '공식은 반드시 정확해야 한다. 유형 이름만으로 무엇인지 확실하지 않으면 추측하지 말고 point를 빈 문자열로 둔다.',
+  '출력은 반드시 JSON 배열 하나만: [{"i":1,"point":"..."},{"i":2,"point":"..."}]. i는 주어진 번호 그대로.'
+].join('\n');
+function aiConceptPoints(data) {
+  var apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!apiKey) return { success: false, msg: 'GEMINI_API_KEY가 Apps Script 스크립트 속성에 없어요.' };
+  var types = (Array.isArray(data.types) ? data.types : []).slice(0, 15);
+  if (!types.length) return { success: false, msg: '유형이 비어 있어요.' };
+  var text = types.map(function(t, i){ return (i + 1) + '. ' + String(t.name || '').slice(0, 80) + (t.group ? ' (단원: ' + String(t.group).slice(0, 40) + ')' : ''); }).join('\n');
+  var models = aiGeminiModelCandidates(apiKey), lastErr = '';
+  for (var i = 0; i < models.length; i++) {
+    try {
+      var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent', {
+        method: 'POST',
+        headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+        payload: JSON.stringify({
+          system_instruction: { parts: [{ text: AI_CONCEPT_SYSTEM }] },
+          contents: [{ role: 'user', parts: [{ text: text }] }],
+          generationConfig: { maxOutputTokens: 12000, temperature: 0, responseMimeType: 'application/json' }
+        }),
+        muteHttpExceptions: true
+      });
+      var code = res.getResponseCode(), body = {};
+      try { body = JSON.parse(res.getContentText()); } catch (e) {}
+      if (code !== 200) { lastErr = models[i] + ': ' + ((body.error && body.error.message) || ('HTTP ' + code)); continue; }
+      var out = ((((body.candidates || [])[0] || {}).content || {}).parts || []).filter(function(pt){ return pt.text && !pt.thought; }).map(function(pt){ return pt.text; }).join('');
+      var m = out.match(/\[[\s\S]*\]/);
+      if (!m) { lastErr = models[i] + ': JSON 배열을 못 찾음'; continue; }
+      var items = JSON.parse(m[0]).map(function(r){ return { i: parseInt(r && r.i, 10), point: String((r && r.point) || '').trim().slice(0, 400) }; })
+        .filter(function(r){ return r.i >= 1 && r.i <= types.length && r.point; });
+      if (!items.length) { lastErr = models[i] + ': 내용 없음'; continue; }
+      return { success: true, items: items, model: models[i] };
+    } catch (e) { lastErr = models[i] + ': ' + e; }
+  }
+  return { success: false, msg: 'AI 개념 포인트 실패 — ' + lastErr };
+}
+
 var AI_CLASSIFY_SYSTEM = [
   '너는 수학 시험지를 보고 각 문항이 어떤 유형인지 분류하는 도우미다.',
   '문제를 풀지 마라. 각 문항이 어떤 유형인지만 고른다.',

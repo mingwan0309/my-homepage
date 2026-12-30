@@ -470,6 +470,21 @@ api.getStudents = function(db){
   });
 };
 
+// 학부모 번호 → 자녀 아이디 목록을 parent_links에 맞춰둠 (2026-12-29). 보안 규칙이 "이 학부모의 자녀가 낸 시험인가"를
+// 확인하는 데만 씀(틀린 문제 다시보기). 선생님이 관리 페이지를 열 때마다 실행되고, 바뀐 것만 저장함.
+api.syncParentLinks = function(db){
+  return Promise.all([ db.collection('students').get(), db.collection('parent_links').get() ]).then(function(r){
+    var want = {}, have = {}, jobs = [];
+    r[0].forEach(function(d){
+      var s = d.data(), pp = String(s.parentPhone||'').trim();
+      if (!pp || pp.indexOf('/') >= 0 || s.active === false) return;
+      (want[pp] = want[pp] || []).push(d.id);
+    });
+    r[1].forEach(function(d){ have[d.id] = (d.data().ids||[]).join(); if (!want[d.id]) jobs.push(d.ref.delete()); });
+    Object.keys(want).forEach(function(pp){ want[pp].sort(); if (have[pp] !== want[pp].join()) jobs.push(db.collection('parent_links').doc(pp).set({ ids:want[pp] })); });
+    return Promise.all(jobs).then(function(){ return { success:true, changed:jobs.length }; });
+  });
+};
 api.updateStudentInfo = function(db, p){
   var ref = db.collection('students').doc(String(p.id));
   var data = {};
@@ -1258,6 +1273,7 @@ api.getScores = function(db, p){
           rank:r.rank||null, grade:r.grade||null, cnt:r.cnt||null, avg:r.avg||null,
           examLeaveCount:Number(r.examLeaveCount||0), examLeaveLog:r.examLeaveLog||[],
           objectiveScore:(r.objectiveScore!=null?r.objectiveScore:null), manualScores:r.manualScores||null, omrAnswers:r.omrAnswers||null,
+          lateOpenDate:r.lateOpenDate||'', wrongQuestions:Array.isArray(r.wrongQuestions)?r.wrongQuestions:null,
           clinicTestScore:r.clinicTestScore||'', clinicTestDate:r.clinicTestDate||'', clinicTestSource:r.clinicTestSource||'', clinicTestBy:r.clinicTestBy||'' };
       });
       return { scores: scores };
@@ -1293,7 +1309,7 @@ api.getExams = function(db, p){
   return db.collection('exams').where('sessionId','==',String(p.sessionId)).get().then(function(snap){
     var exams = docsToArr(snap).sort(function(a,b){ return (a.createdAt||'') < (b.createdAt||'') ? -1 : 1; })
       // answerKey는 여기서 안 내려줌 — 학생도 읽을 수 있는 API라 정답이 새면 안 됨 (교사는 getExamKey로 따로 조회)
-      .map(function(r){ return { id:String(r.id), sessionId:String(r.sessionId), name:r.name||'', range:r.range||'', totalQuestions:r.totalQuestions||'', scoreType:r.scoreType||'score', passCutoff:r.passCutoff||'', examType:r.examType||'daily', timeLimitMin:r.timeLimitMin||'', grade1:r.grade1||'', grade2:r.grade2||'', grade3:r.grade3||'', grade4:r.grade4||'', hasAnswerKey:(Array.isArray(r.answerKey)&&r.answerKey.length>0)||Number(r.questionCount||0)>0, questionCount:Number(r.questionCount||0), submitOpen:r.submitOpen===true, createdAt:r.createdAt||'' }; });
+      .map(function(r){ return { id:String(r.id), sessionId:String(r.sessionId), name:r.name||'', range:r.range||'', totalQuestions:r.totalQuestions||'', scoreType:r.scoreType||'score', passCutoff:r.passCutoff||'', examType:r.examType||'daily', timeLimitMin:r.timeLimitMin||'', grade1:r.grade1||'', grade2:r.grade2||'', grade3:r.grade3||'', grade4:r.grade4||'', hasAnswerKey:(Array.isArray(r.answerKey)&&r.answerKey.length>0)||Number(r.questionCount||0)>0, questionCount:Number(r.questionCount||0), submitOpen:r.submitOpen===true, setO:Number(r.setO||0), setA:Number(r.setA||0), setB:Number(r.setB||0), setOTypes:r.setOTypes||[], setATypes:r.setATypes||[], setBTypes:r.setBTypes||[], questionCategories:r.questionCategories||[], createdAt:r.createdAt||'' }; });
     return { exams: exams };
   });
 };
@@ -1303,6 +1319,13 @@ api.deleteExam = function(db, p){
   // 시험을 지우면 그 시험에 매달린 성적 기록도 같이 지워서, 학생 화면에 "(삭제된 시험)"처럼 고아 데이터가 안 남게 함
   return db.collection('scores').where('examId','==',eid).get().then(function(snap){
     return Promise.all(snap.docs.map(function(d){ return d.ref.delete().catch(function(){}); }));
+  }).then(function(){
+    // 잘라서 저장해둔 문제 그림(wrong-sheet.js)도 같이 지움
+    return db.collection('exams').doc(eid).get().then(function(d){
+      var ex = d.exists ? d.data() : {}, jobs = [];
+      ['O','A','B','S'].forEach(function(set){ for (var q=1; q<=Number(ex['set'+set]||0); q++) jobs.push(db.collection('exam_keys').doc(eid+'__'+set+'__'+q).delete().catch(function(){})); });
+      return Promise.all(jobs);
+    }).catch(function(){});
   }).then(function(){
     return db.collection('exams').doc(eid).delete();
   }).then(function(){ return { success:true }; }, function(){ return { success:false }; });
@@ -1420,6 +1443,107 @@ api.setExamOpen = function(db, p){
     });
   }, function(){ return { success:false }; });
 };
+// 다른 날 온 학생 한 명에게만 시험 열어주기 (2026-12-27) — 그날 하루만 유효.
+// 표시는 exams가 아니라 그 학생의 scores 문서에 둠: exams는 모든 학생이 읽을 수 있어서 학생 번호(=전화번호)를 넣으면 안 됨.
+// scores는 학생이 이 항목을 못 고치므로(규칙) 스스로 여는 것도 불가능.
+function todayDash(){ var d=new Date(); function p(n){ return (n<10?'0':'')+n; } return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+api.setExamLateOpen = function(db, p){
+  var eid=String(p.examId), sid=String(p.studentId), ses=String(p.sessionId), open=String(p.open)==='true';
+  var ref = db.collection('scores').doc(ses+'__'+sid+'__'+eid);
+  return Promise.all([ ref.get(), db.collection('exams').doc(eid).get(), db.collection('exam_submissions').doc(eid+'__'+sid).get() ]).then(function(r){
+    if (!r[1].exists || !(Number(r[1].data().questionCount||0)>0)) return { success:false, msg:'먼저 답안(정답)을 등록해주세요.' };
+    if (open && r[2].exists) return { success:false, msg:'이미 이 시험을 제출한 학생이에요.' };
+    var data = { id:ref.id, sessionId:ses, studentId:sid, examId:eid, lateOpenDate: open ? todayDash() : '' };
+    // 기록이 없던 학생은 아직 안 본 상태이므로 "미응시"로 만들어 둠(제출하면 채점이 덮어씀)
+    if (!r[0].exists) { data.score=''; data.pass='absent'; data.feedback=''; }
+    return ref.set(data,{merge:true}).then(function(){ return { success:true, date:data.lateOpenDate }; });
+  });
+};
+function myLateOpens(db, sid){ // 오늘 나에게만 열린 시험 → {examId:1}. 실패해도 평소 목록은 그대로 나오게 빈 값
+  return db.collection('scores').where('studentId','==',sid).get().then(function(snap){
+    var m={}, t=todayDash(); snap.forEach(function(d){ var r=d.data(); if (r.lateOpenDate===t) m[r.examId]=1; }); return m;
+  }).catch(function(){ return {}; });
+}
+
+/* === 오답 시험지 명단 (2026-12-27, 선생님 화면) === */
+function addDaysDash(s, n){ var d=new Date(s+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
+function msToDash(ms){ return new Date(Number(ms)+9*3600000).toISOString().slice(0,10); }
+function dashDate(s){ return String(s||'').replace(/\./g,'-').slice(0,10); }
+// 시험을 본 날 + 14일이 from~to 사이인 학생들. 기록이 없는(안 본) 학생은 수업 날짜부터 세고 전 문항(full).
+// ⚠ Code.gs reviewDueList와 같은 규칙 — 한쪽만 고치지 말 것.
+api.getReviewDue = function(db, p){
+  // all=1: 변형을 아직 안 올린 시험도 포함(주간지에서 빠진 시험을 알려주려고)
+  var from=String(p.from), to=String(p.to), all=String(p.all||'')==='1';
+  return Promise.all([ db.collection('sessions').get(), db.collection('students').get(), db.collection('classes').get() ]).then(function(r){
+    var ses=liveSessions(docsToArr(r[0])).filter(function(s){ var d=dashDate(s.date); return d && d>=addDaysDash(from,-60) && d<=to; });
+    var stu=docsToArr(r[1]).filter(function(s){ return s.role==='student' && s.active!==false; }), cls={};
+    docsToArr(r[2]).forEach(function(c){ cls[c.id]=c.name||''; });
+    return Promise.all(ses.map(function(s){ return db.collection('exams').where('sessionId','==',String(s.id)).get().then(function(x){
+      return docsToArr(x).filter(function(e){ return all ? e.examType!=='mock' : Number(e.setA||0)+Number(e.setB||0)>0; }).map(function(e){ e._s=s; return e; }); }); })).then(function(ls){
+      var exams=[].concat.apply([],ls);
+      return Promise.all(exams.map(function(e){
+        return Promise.all([ db.collection('scores').where('examId','==',String(e.id)).get(), db.collection('exam_submissions').where('examId','==',String(e.id)).get() ]).then(function(q){
+          var sc={}, sb={}, out=[]; q[0].forEach(function(d){ sc[d.data().studentId]=d.data(); }); q[1].forEach(function(d){ sb[d.data().studentId]=d.data(); });
+          stu.filter(function(t){ return String(t.classId||'')===String(e._s.classId) || sb[t._docId]; }).forEach(function(t){
+            var sid=t._docId;
+            if (!sc[sid] && !sb[sid] && dashDate(t.createdAt)>dashDate(e._s.date)) return; // 그 수업 뒤에 등록한 학생은 뺌
+            var t0=wrongStatus(sc[sid], sb[sid], dashDate(e._s.date)), due=addDaysDash(t0.date,14);
+            if (due<from || due>to || (!t0.full && !t0.wrong.length && !(all && t0.unknown))) return;
+            out.push({ studentId:sid, name:t.name||sid, className:cls[t.classId]||'', classId:String(t.classId||''), examId:String(e.id), examName:e.name||'시험', sessDate:dashDate(e._s.date), takenDate:t0.date, due:due, full:t0.full, wrong:t0.wrong, unknown:t0.unknown, setA:Number(e.setA||0), setB:Number(e.setB||0), cats:all?((e.setOTypes&&e.setOTypes.length)?e.setOTypes:e.questionCategories)||[]:undefined, setATypes:all?e.setATypes||[]:undefined });
+          });
+          return out;
+        });
+      })).then(function(a){ return { items:[].concat.apply([],a).sort(function(x,y){ return (x.className+x.name).localeCompare(y.className+y.name,'ko') || (x.due<y.due?-1:1); }) }; });
+    });
+  });
+};
+// 점수·제출 기록 → {date:본 날, full:안 봤음(전 문항), wrong:[틀린 번호], unknown:봤지만 어떤 문항을 틀렸는지 기록이 없음}
+function wrongStatus(sc, sb, sesDate){
+  var took = !!sb || !!(sc && sc.pass!=='absent' && (sc.score!=='' && sc.score!=null || Array.isArray(sc.wrongQuestions)));
+  if (!took) return { date:sesDate, full:true, wrong:[], unknown:false };
+  var w = sc && Array.isArray(sc.wrongQuestions) && sc.pass!=='absent' ? sc.wrongQuestions : (sb && sb.selfWrongQuestions) || null;
+  return { date: sb && sb.submittedAtMs ? msToDash(sb.submittedAtMs) : sesDate, full:false, wrong:(w||[]).map(Number).sort(function(a,b){return a-b;}), unknown:!w };
+}
+window.mkWrongStatus = wrongStatus;
+// 반 학생들이 지금까지 틀린 일일테스트 문제 전부 (내신 오답집용). 안 본 시험은 "틀린 것"이 아니므로 뺌
+api.getWrongBank = function(db, p){
+  var from=String(p.from||''), to=String(p.to||'9999');
+  var byTaken=String(p.byTaken||'')==='1'; // 한 주 모음은 수업 날짜가 아니라 학생이 실제로 시험 본 날로 셈(늦게 본 학생이 빠지지 않게)
+  return db.collection('students').where('classId','==',String(p.classId)).get().then(function(sn){
+    var stu=docsToArr(sn).filter(function(s){ return s.role==='student' && s.active!==false; });
+    return Promise.all(stu.map(function(t){
+      return Promise.all([ db.collection('scores').where('studentId','==',t._docId).get(), db.collection('exam_submissions').where('studentId','==',t._docId).get() ]).then(function(q){
+        var sb={}; q[1].forEach(function(d){ sb[d.data().examId]=d.data(); });
+        return { t:t, sb:sb, sc:docsToArr(q[0]).filter(function(s){ return s.examId; }) };
+      });
+    })).then(function(rows){
+      var ids={}; rows.forEach(function(r){ r.sc.forEach(function(s){ ids[s.examId]=1; }); });
+      return Promise.all(Object.keys(ids).map(function(id){ return db.collection('exams').doc(id).get(); })).then(function(ds){
+        var ex={}, sid={}; ds.forEach(function(d){ if (d.exists && d.data().examType!=='mock') { ex[d.id]=d.data(); sid[d.data().sessionId]=1; } });
+        return Promise.all(Object.keys(sid).map(function(id){ return db.collection('sessions').doc(id).get(); })).then(function(ss){
+          var sd={}; ss.forEach(function(d){ if (d.exists) sd[d.id]=dashDate(d.data().date); });
+          return { students: rows.map(function(r){
+            var items=[], none=0, absent=0, tests=[];
+            r.sc.forEach(function(s){
+              var e=ex[s.examId]; if (!e) return; var date=sd[e.sessionId]||'';
+              var st=wrongStatus(s, r.sb[s.examId], date), day=byTaken?st.date:date;
+              if (day<from || day>to) return;
+              if (st.full) { absent++; return; }
+              if (!st.unknown) tests.push(String(s.examId)); // 문항별 '몇 명 중 몇 명'을 셀 때 씀(틀린 번호 기록이 없는 채점은 뺌)
+              st.wrong.forEach(function(q){
+                if (!(Number(e.setO||0)+Number(e.setA||0)+Number(e.setB||0))) none++;
+                items.push({ examId:String(s.examId), examName:e.name||'시험', date:day, q:q, type:(e.questionCategories||[])[q-1]||'', setO:Number(e.setO||0), setA:Number(e.setA||0), setB:Number(e.setB||0) });
+              });
+            });
+            items.sort(function(a,b){ return a.type.localeCompare(b.type,'ko') || (a.date<b.date?-1:a.date>b.date?1:a.q-b.q); });
+            return { studentId:r.t._docId, name:r.t.name||'', items:items, noFile:none, absent:absent, tests:tests };
+          }).sort(function(a,b){ return a.name.localeCompare(b.name,'ko'); }) };
+        });
+      });
+    });
+  });
+};
+
 // 학생 화면: 지금 응시할 수 있는 시험 목록(내 반 + 열려있음 + 아직 제출 안 함). 정답은 절대 포함하지 않음
 api.getMyOpenExams = function(db, p){
   var sid = String(p.studentId), classId = String(p.classId||'');
@@ -1464,7 +1588,8 @@ api.getMyOpenExams = function(db, p){
       // 화면에 아무 안내도 안 떠서 원인을 알 방법이 없었음(로그인에 성공한 번호 형식과 students 문서 ID
       // 형식이 다른 학생은 보안 규칙의 본인 확인에 걸려 실제로 이 조회만 권한거부가 남 — afterSignIn 참고).
       // 지난 제출 기록을 못 읽는 것과 시험 목록을 보여주는 건 별개이므로 여기서 끊어둔다.
-      return subP.then(function(subSnap){
+      return Promise.all([subP, myLateOpens(db, sid)]).then(function(two){
+        var subSnap = two[0], late = two[1];
         var subsByExamId = {};
         if (subSnap) subSnap.forEach(function(d){ subsByExamId[d.data().examId] = d.data(); });
         // 자기채점이 아직 안 된(selfScore가 없는) 제출은, 제출 당시 exam_keys 읽기가 막혀있었던 옛날 기록일 수 있으므로
@@ -1506,6 +1631,7 @@ api.getMyOpenExams = function(db, p){
               return e.submitOpen || !e.submittedAtMs || e.submittedAtMs >= oneDayAgoMs;
             }
             e.submitted = false;
+            if (late[e.id]) return true; // 선생님이 오늘 나에게만 열어준 시험 — 마감·지난 날짜여도 보여줌
             // 제출 안 한 시험은 지금 열려있을 때만 "응시하기" 대상으로 의미가 있음.
             // 단, 선생님이 "응시 마감"을 깜빡해서 submitOpen이 true로 남아있는 지난 차시 시험이
             // 제출 안 한 학생에게만 몇 주째 계속 뜨는 문제가 있어서(2026-09-24, 김나경 8차시 건),
@@ -1532,8 +1658,9 @@ api.submitExamAnswers = function(db, p){
   var docId = eid+'__'+sid;
   var answers = {};
   try { answers = (typeof p.answers==='string') ? JSON.parse(p.answers) : (p.answers||{}); } catch(e) { answers = {}; }
-  return db.collection('exams').doc(eid).get().then(function(ex){
-    if (!ex.exists || ex.data().submitOpen!==true) return { success:false, msg:'지금은 제출할 수 없어요. (마감됨)' };
+  return Promise.all([ db.collection('exams').doc(eid).get(), myLateOpens(db, sid) ]).then(function(two){
+    var ex = two[0];
+    if (!ex.exists || (ex.data().submitOpen!==true && !two[1][eid])) return { success:false, msg:'지금은 제출할 수 없어요. (마감됨)' };
     // doc().get()으로 존재 확인하면 보안 규칙상 없는 문서라 권한거부로 막힐 수 있어서(getMyOpenExams와 동일한 이유), 쿼리로 우회
     return db.collection('exam_submissions').where('examId','==',eid).where('studentId','==',sid).get().then(function(qs){
       if (!qs.empty) return { success:false, msg:'이미 제출했어요.' };
@@ -1582,7 +1709,8 @@ api.getExamSubmissions = function(db, p){
     return { submissions: docsToArr(snap).map(function(r){
       return { id:r.id, examId:r.examId, sessionId:r.sessionId, studentId:r.studentId,
         studentName:r.studentName||'', answers:r.answers||{}, graded:r.graded===true, submittedAt:r.submittedAt||'',
-        leaveCount:Number(r.leaveCount||0), leaveLog:r.leaveLog||[], manualScores:r.manualScores||{} };
+        leaveCount:Number(r.leaveCount||0), leaveLog:r.leaveLog||[], manualScores:r.manualScores||{},
+        submittedAtMs:Number(r.submittedAtMs||0), selfWrongQuestions:r.selfWrongQuestions||null };
     }) };
   });
 };
@@ -1896,6 +2024,15 @@ api.setMclinicPause = function(db, p){
     startDate: String(p.startDate||''), endDate: String(p.endDate||''),
     memo: String(p.memo||''), updatedAt: nowStr(), updatedBy: String(p.by||'')
   },{merge:true}).then(function(){ return { success:true }; });
+};
+
+// ── 주간지 나가는 요일 (2026-12-29) — app_settings/weekly.days = {반id: 0(일)~6(토), -1=안 냄}. 화면은 weekly-sheet.js ──
+api.getWeeklyDays = function(db){
+  return db.collection('app_settings').doc('weekly').get().then(function(doc){ return { days:(doc.exists && doc.data().days)||{} }; });
+};
+api.setWeeklyDay = function(db, p){
+  var days = {}; days[String(p.classId)] = Number(p.day);
+  return db.collection('app_settings').doc('weekly').set({ days:days, updatedAt:nowStr() },{merge:true}).then(function(){ return { success:true }; });
 };
 
 // ── 반별 팝업 (2026-10-01 추가) ──
@@ -2277,7 +2414,7 @@ api.getProblemTypes = function(db){
   return db.collection('problem_types').get().then(function(snap){
     var items = docsToArr(snap).sort(function(a,b){ return (a.order||0)-(b.order||0) || (a.createdAt||'')<(b.createdAt||'') ? -1 : 1; });
     // source: 'ai'(AI가 지어낸 이름) / 'mathflat'(매쓰플랫 PDF에서 그대로 읽음) / ''(선생님이 직접 입력)
-    return { types: items.map(function(r){ return { id:r.id, name:r.name||'', group:r.group||'', source:r.source||'' }; }) };
+    return { types: items.map(function(r){ return { id:r.id, name:r.name||'', group:r.group||'', source:r.source||'', point:r.point||'', pointBy:r.pointBy||'' }; }) };
   });
 };
 api.addProblemType = function(db, p){
@@ -2331,6 +2468,58 @@ api.updateProblemType = function(db, p){
   if (!name) return Promise.resolve({ success:false, msg:'유형 이름을 입력해주세요.' });
   return db.collection('problem_types').doc(String(p.id)).update({ name:name, group:String(p.group||'').trim() })
     .then(function(){ return { success:true }; }, function(e){ return { success:false, msg:(e&&e.message)||String(e) }; });
+};
+// 유형별 개념 포인트 — 학생 "틀린 문제 다시보기"에 보임. by='ai'면 이미 적힌 것은 절대 덮지 않음(선생님이 고친 글 보호)
+api.setProblemTypePoint = function(db, p){
+  var ref = db.collection('problem_types').doc(String(p.id)), point = String(p.point||'').trim().slice(0,600), ai = p.by==='ai';
+  return (ai ? ref.get().then(function(d){ return d.exists && !d.data().point; }) : Promise.resolve(true)).then(function(ok){
+    return ok ? ref.update({ point:point, pointBy: ai?'ai':'teacher' }).then(function(){ return { success:true }; }) : { success:false, msg:'이미 적혀 있어요.' };
+  }).catch(function(e){ return { success:false, msg:(e&&e.message)||String(e) }; });
+};
+/* === 학생 "틀린 문제 다시보기" (2026-12-28) — 폰으로 본 시험만, 응시가 마감된 뒤에만 === */
+function wrongOf(score, sub){ return score && Array.isArray(score.wrongQuestions) ? score.wrongQuestions : (sub && Array.isArray(sub.selfWrongQuestions) ? sub.selfWrongQuestions : null); }
+function myExamRecords(db, sid){
+  return Promise.all([ db.collection('exam_submissions').where('studentId','==',sid).get(), db.collection('scores').where('studentId','==',sid).get() ]).then(function(r){
+    var subs = {}, scores = {};
+    r[0].forEach(function(d){ subs[d.data().examId] = d.data(); });
+    r[1].forEach(function(d){ scores[d.data().examId] = d.data(); });
+    return { subs:subs, scores:scores };
+  });
+}
+api.getMyWrongReview = function(db, p){
+  return myExamRecords(db, String(p.studentId)).then(function(R){
+    return Promise.all(Object.keys(R.subs).map(function(eid){
+      var wrong = wrongOf(R.scores[eid], R.subs[eid]);
+      if (!wrong) return null;
+      return db.collection('exams').doc(eid).get().then(function(d){
+        if (!d.exists || d.data().submitOpen===true) return null;
+        var ex = d.data();
+        return db.collection('sessions').doc(String(ex.sessionId||R.subs[eid].sessionId||'-')).get().catch(function(){ return null; }).then(function(s){
+          s = s && s.exists ? s.data() : {};
+          return { examId:eid, name:ex.name||'시험', date:s.date||'', count:Number(ex.questionCount||0), wrong:wrong.length };
+        });
+      });
+    }));
+  }).then(function(l){ return { success:true, exams:l.filter(Boolean).sort(function(a,b){ return a.date<b.date?1:a.date>b.date?-1:0; }) }; });
+};
+api.getMyWrongDetail = function(db, p){
+  var eid = String(p.examId);
+  return Promise.all([ myExamRecords(db, String(p.studentId)), db.collection('exams').doc(eid).get(), db.collection('problem_types').get().catch(function(){ return null; }) ]).then(function(r){
+    var sub = r[0].subs[eid], ex = r[1].exists && r[1].data();
+    if (!sub || !ex) return { success:false, msg:'시험 기록을 찾지 못했어요.' };
+    if (ex.submitOpen===true) return { success:false, msg:'아직 응시 중인 시험이에요. 마감된 뒤에 볼 수 있어요.' };
+    return db.collection('exam_keys').doc(eid).get().then(function(k){
+      var key = {}, points = {}, norm = function(s){ return String(s||'').replace(/[\s·ㆍ・()（）\[\],，\/\-]/g,'').toLowerCase(); };
+      ((k.exists && k.data().answerKey)||[]).forEach(function(a){ key[a.q] = a; });
+      if (r[2]) r[2].forEach(function(d){ var t = d.data(); if (t.point) points[norm(t.name)] = t.point; });
+      var ans = sub.answers||{};
+      return { success:true, name:ex.name||'시험', items:(wrongOf(r[0].scores[eid], sub)||[]).slice().sort(function(a,b){ return a-b; }).map(function(q){
+        var a = key[q]||{}, cat = (ex.questionCategories||[])[q-1] || a.category || (ex.setOTypes||[])[q-1] || '';
+        if (cat==='?') cat = '';
+        return { q:q, mine: ans[q]==null?'':ans[q], correct: a.correct==null?[]:[].concat(a.correct), type:a.type||'mc', category:cat, point:points[norm(cat)]||'', img:q<=Number(ex.setO||0), sol:q<=Number(ex.setS||0) };
+      }) };
+    });
+  });
 };
 api.deleteProblemType = function(db, p){
   return db.collection('problem_types').doc(String(p.id)).delete()
@@ -3660,7 +3849,9 @@ api.endStudy = function(db, p){
 api.getMyStudy = function(db, p){
   var authId = studyAuthId();
   if (!authId) return Promise.resolve({ success:false, msg:'로그인이 필요해요.' });
-  return db.collection('study_sessions').where('authId','==',authId).get().then(function(snap){
+  // 학부모가 볼 때는 parentView=1 + 자녀 아이디로 조회 (규칙이 자기 자녀인지 확인함)
+  var q = p.parentView ? db.collection('study_sessions').where('studentId','==',String(p.studentId||'')) : db.collection('study_sessions').where('authId','==',authId);
+  return q.get().then(function(snap){
     var arr = docsToArr(snap);
     var today = localDateStr(), wk = weekKeyOf();
     var active = null, todayMs = 0, weekMs = 0, todayCount = 0;
@@ -3884,7 +4075,7 @@ window.fetch = function(url, opts){
       var postAction = bodyObj.action || '';
       // 파일 업로드(uploadFile)와 알림톡 발송(sendAlimtalk)만 진짜 Apps Script로 통과
       // (외부에서 이 주소를 직접 호출해 알림톡을 무단 발송/파일을 무단 업로드하지 못하도록 앱 전용 토큰을 자동으로 붙여서 보냄)
-      if (postAction === 'uploadFile' || postAction === 'sendAlimtalk' || postAction === 'getFileBase64' || postAction === 'aiDraftAnswer' || postAction === 'aiNoteImage' || postAction === 'aiHwVideo' || postAction === 'aiReadAnswerKey' || postAction === 'aiClassifyExam' || !postAction) {
+      if (postAction === 'uploadFile' || postAction === 'sendAlimtalk' || postAction === 'getFileBase64' || postAction === 'aiDraftAnswer' || postAction === 'aiNoteImage' || postAction === 'aiHwVideo' || postAction === 'aiReadAnswerKey' || postAction === 'aiClassifyExam' || postAction === 'aiConceptPoints' || !postAction) {
         if (postAction) {
           bodyObj.appToken = APP_SHARED_TOKEN;
           opts = Object.assign({}, opts, { body: JSON.stringify(bodyObj) });
