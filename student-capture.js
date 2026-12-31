@@ -1,4 +1,4 @@
-/* 캡처로 학생 한번에 등록 + 휴대폰 연락처 저장 (2026-12-31) — admin.html "학생 관리"에서 사용. 고치면 ?v=N 올릴 것.
+/* 캡처로 학생 한번에 등록 (2026-12-31) — admin.html "학생 관리"에서 사용. 고치면 ?v=N 올릴 것.
    흐름: 캡처 사진 → Code.gs aiReadStudents(Gemini)가 글자만 읽음 → 표에서 선생님이 확인·수정 → 기존 addStudent로 등록.
    ⚠ 확인 없이 바로 등록하게 바꾸지 말 것 — 번호 한 자리만 잘못 읽어도 알림톡이 모르는 사람에게 나간다. */
 (function(){
@@ -170,39 +170,6 @@ async function save(){
   msg('등록 완료 '+ok+'명'+(bad ? ', 실패 '+bad+'명 (아래 빨간 글 확인)' : '')+(ok ? ' · 초기 비밀번호는 123456' : ''), bad ? 'error' : 'success');
 }
 
-/* ---------- 휴대폰 연락처(.vcf) ---------- */
-function vEsc(v){ return String(v||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,' ').replace(/([;,])/g,'\\$1'); }
-function vcard(list){
-  var out = [], seen = {};
-  list.forEach(function(s){
-    var cls = s.className ? ' ('+s.className+')' : '';
-    [[s.sp,''],[s.pp,' 학부모']].forEach(function(x){
-      var num = dash(x[0]), nm = vEsc((s.name||'이름없음')+x[1]+cls);
-      if (!isMobile(num) || seen[nm+num]) return;
-      seen[nm+num] = 1;
-      out.push(['BEGIN:VCARD','VERSION:3.0','N:'+nm+';;;;','FN:'+nm,'TEL;TYPE=CELL:'+num,'ORG:'+vEsc('김민관 수학'),'END:VCARD'].join('\r\n'));
-    });
-  });
-  return out;
-}
-function saveContacts(list){
-  var cards = vcard(list);
-  if (!cards.length) { alert('저장할 전화번호가 없어요.'); return; }
-  if (!confirm('연락처 '+cards.length+'개를 파일로 받을까요?\n\n폰에서 받은 파일을 누르면 연락처에 한꺼번에 들어가요.\n이미 저장한 학생을 또 받으면 연락처가 두 개씩 생길 수 있어요.')) return;
-  var a = document.createElement('a'), url = URL.createObjectURL(new Blob([cards.join('\r\n')+'\r\n'], { type:'text/vcard;charset=utf-8' }));
-  a.href = url; a.download = 'students_'+new Date().toLocaleDateString('sv-SE')+'.vcf';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
-}
-// 표에서: 체크된 줄 전부 (학생 번호가 없어 등록은 못 해도 연락처 저장은 가능)
-function contactsFromRows(){
-  saveContacts(rows.filter(function(r){ return r.on; }).map(function(r){ return { name:r.name, sp:r.sp, pp:r.pp, className:classNameOf(r.classId)||r.seenClass }; }));
-}
-// 학생 목록에서: 체크한 학생만
-function contactsFromList(){
-  saveContacts((allStudents||[]).filter(function(s){ return stuSelected[s.id]; }).map(function(s){ return { name:s.name, sp:s.id, pp:s.parentPhone, className:classNameOf(s.classId) }; }));
-}
-
 /* ---------- 연결 ---------- */
 function init(){
   var box = $('cap-rows'); if (!box) return;
@@ -222,7 +189,6 @@ function init(){
   });
   $('cap-all-class').addEventListener('change', function(){ var v = this.value; if (!v || busy) return; rows.forEach(function(r){ if (!r.done) r.classId = v; }); render(); });
   $('cap-save').addEventListener('click', save);
-  $('cap-vcf').addEventListener('click', contactsFromRows);
   $('cap-clear').addEventListener('click', function(){ if (busy) return; if (rows.some(function(r){ return !r.done; }) && !confirm('읽은 명단을 비울까요? (이미 등록한 학생은 그대로 있어요)')) return; rows = []; render(); msg(''); });
   // PC: 캡처한 뒤 학생 관리 화면에서 Ctrl+V
   document.addEventListener('paste', function(e){
@@ -232,5 +198,4 @@ function init(){
   });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-window.mkCapture = { contactsFromList:contactsFromList, _vcard:vcard };
 })();

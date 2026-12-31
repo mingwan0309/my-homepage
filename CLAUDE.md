@@ -37,7 +37,7 @@
 | firebase-api.js | **핵심 백엔드 파일.** 기존 Apps Script(`script.google.com`) 요청을 가로채서 Firestore로 처리하는 fetch 오버라이드. 모든 HTML에 `<script src="firebase-api.js?v=N"></script>`로 포함됨(캐시 무효화용 버전 쿼리). 파일 업로드(`uploadFile`)만 진짜 Apps Script로 통과시킴. **firebase-api.js를 수정할 때마다 이 `?v=N` 숫자를 반드시 올릴 것(모든 HTML 파일에서 한꺼번에)** — 안 올리면 폰 브라우저가 예전 버전을 계속 캐시해서 써서, 서버 로직은 고쳤는데도 실제 화면에서는 안 고쳐진 것처럼 보이는 문제가 생김(2026-09-06에 이걸로 한참 헤맴 — 여러 번 고쳤다고 배포했는데 학생 화면에 전혀 반영이 안 됐던 원인이 이거였음). |
 | wrong-sheet.js | 매쓰플랫 PDF를 문제별로 잘라 저장하고, 학생별 틀린 문제만 모아 PDF로 만드는 도구(session.html·admin.html에서 `?v=N`) |
 | weekly-sheet.js | 주간지(틀린 문항 변형 + 킬러문제) 화면·자동 만들기 (admin.html, class.html) |
-| student-capture.js | 캡처로 학생 한번에 등록 + 폰 연락처 파일 (admin.html) |
+| student-capture.js | 캡처로 학생 한번에 등록 (admin.html) |
 | student-tabbar.js | 학생 화면 맨 아래 메뉴(홈/수업/질문/성적/나) |
 | hw-player.js | 질의응답 "선생님 목소리 + 손글씨 풀이" 재생기 |
 | Code.gs | Apps Script 사본. **파일 업로드(Google Drive 저장)에만 사용.** 다른 기능은 여기 없음 — firebase-api.js를 봐야 함. |
@@ -638,11 +638,11 @@ admin.html 사이드바 "🗓 일정 달력" 메뉴(교사 전용, `mcAllowedPag
 - 저장소 `mingwan0309/assistant-apply`(`gh-pages` 브랜치가 실제 사이트), 주소 https://mingwan0309.github.io/assistant-apply/ , 선생님 열람은 `/admin.html`.
 - 사용자는 폰만 쓸 수 있고 돈이 드는 방법은 원하지 않음(힉스필드 사용 거절함).
 
-## 캡처로 학생 등록 + 폰 연락처 저장 (2026-12-31 추가)
+## 캡처로 학생 등록 (2026-12-31 추가)
 사용자: "캡처본 주면 이름 번호 보고 저절로 등록, 핸드폰에도 저장". admin.html 학생 관리 맨 위 **"📷 캡처로 한번에 등록"**, 코드는 `student-capture.js`(`?v=N`, 고치면 admin.html에서 올릴 것).
 - 캡처(여러 장·Ctrl+V) → Code.gs `aiReadStudents`(Gemini, 글자만 읽음) → 표에서 확인·수정 → 기존 `callAddDetailed`(addStudent)로 한 명씩 등록. **확인 단계를 없애지 말 것** — 번호를 한 자리만 잘못 읽어도 알림톡이 모르는 사람에게 감. 로그인 계정 창구가 하나라 동시에 등록하지 말 것.
 - 학생 번호(=로그인 아이디)가 없거나, 자릿수가 이상하거나, 이미 등록된 번호면 등록에서 빠짐. 누구 번호인지 안 적힌 번호는 학부모 칸에 넣고 표시(⇄로 바꿈). 이미 있는 학생의 정보는 고치지 않음.
-- **📇 폰 연락처로 저장**: 이 표와 학생 목록(체크 후 뜨는 도구모음)에 있음. "김민준 (월금고1)" / "김민준 학부모 (월금고1)"로 된 `.vcf` 파일을 받아 폰에서 열면 연락처에 들어감. 웹페이지가 연락처에 직접 쓰는 것은 불가능. 파일 이름은 영문으로 둘 것(한글이면 확장자가 사라진 적 있음).
+- 폰 연락처 저장 기능은 만들었다가 배포 전에 뺌(사용자: "핸드폰 저장은 컴터에서 따로 만들게") — 여기에 다시 붙이지 말 것.
 - **Code.gs 재배포("새 버전") 필요.** 규칙 변경 없음. firebase-api v84.
 
 ## 하지 말 것
