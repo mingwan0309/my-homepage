@@ -4,7 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>차시 — 김민관 수학</title>
-<script src="firebase-api.js?v=76"></script>
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
+<script src="firebase-api.js?v=83"></script>
+<script src="wrong-sheet.js?v=3"></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -527,10 +529,29 @@ tr:hover td{background:#fafbff;}
           <input id="exam-detail-cutoff" type="number" min="0" placeholder="비워두면 60% 자동 적용" style="width:100%;box-sizing:border-box;padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;font-size:15px;">
         </div>
         <button onclick="openAnswerKeyModal()" style="margin-top:4px;padding:12px;background:#fff7ed;color:#c2410c;border:1.5px solid #fdba74;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">📝 답안 등록</button>
+        <div id="ws-box" style="border:1.5px solid #bfdbfe;border-radius:12px;padding:14px;background:#f8fbff;">
+          <div style="font-size:14px;font-weight:800;color:#1e293b;">🖨 틀린 문제 변형 시험지</div>
+          <div style="font-size:12px;color:#64748b;margin:4px 0 10px;line-height:1.5;">매쓰플랫 PDF를 올려두면 학생마다 틀린 번호만 모아 시험지로 만들어요. 변형 1번은 원본 1번의 변형이어야 해요.</div>
+          <div id="ws-slots"></div>
+          <div id="ws-msg" style="font-size:12.5px;font-weight:700;color:#1d4ed8;margin-top:8px;white-space:pre-line;"></div>
+          <input type="file" id="ws-file" accept=".pdf,application/pdf" style="display:none;" onchange="wsUpload(this)">
+          <button onclick="wsOpenPrint(currentExamId)" style="width:100%;margin-top:8px;min-height:44px;background:#1d4ed8;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer;">🖨 틀린 문제 뽑기</button>
+        </div>
         <button onclick="openOmrUploadModal()" style="padding:12px;background:#eff6ff;color:#1d4ed8;border:1.5px solid #93c5fd;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">📷 OMR 업로드 · 자동채점 — 실전모의고사 전용</button>
         <button onclick="saveExamDetail()" style="padding:12px;background:#3b6cf7;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">저장</button>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- 틀린 문제 뽑기 / 한 명만 열기 -->
+<div id="ws-modal" class="modal-bg">
+  <div class="modal" style="max-width:520px;width:94%;max-height:88vh;overflow-y:auto;box-sizing:border-box;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+      <h3 style="margin:0;" id="ws-modal-title"></h3>
+      <button onclick="document.getElementById('ws-modal').classList.remove('show')" style="background:none;border:none;font-size:20px;cursor:pointer;color:#94a3b8;min-width:44px;min-height:44px;">✕</button>
+    </div>
+    <div id="ws-modal-body"></div>
   </div>
 </div>
 
@@ -586,6 +607,13 @@ tr:hover td{background:#fafbff;}
       <div style="font-size:11.5px;color:#94a3b8;margin-top:6px;line-height:1.6;">시험지와 정답표를 한 번에 여러 개 올려도 돼요. 채워진 뒤 한 번 확인하고 저장을 눌러주세요.</div>
       <div id="ak-quick-msg" style="font-size:12px;color:#64748b;margin-top:6px;min-height:16px;"></div>
       <textarea id="ak-paste" style="display:none;"></textarea>
+      <!-- 변형 시험지도 여기서 같이 (2026-12-29) — 정답이 원본 것으로 채워져야 해서 칸을 따로 둠 -->
+      <div style="margin-top:12px;padding-top:12px;border-top:1.5px dashed #cbd5e1;">
+        <div style="font-size:13.5px;font-weight:800;color:#1e293b;">변형 시험지도 같이 올리기</div>
+        <div style="font-size:12px;color:#64748b;margin:3px 0 4px;line-height:1.5;">올려두면 학생마다 틀린 번호의 변형 문제가 주간지에 들어가요. 문제 순서는 원본과 같아야 해요.</div>
+        <div id="ak-ws-slots"></div>
+        <div id="ak-ws-msg" style="font-size:12.5px;font-weight:700;margin-top:6px;white-space:pre-line;"></div>
+      </div>
     </div>
     <div id="answerkey-rows"></div>
     <div id="ak-keypad-panel" style="display:none;margin-top:10px;padding:12px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;">
@@ -971,6 +999,8 @@ async function init(){
   fetch(SU+'?action=getSessions&classId='+encodeURIComponent(classId)).then(r=>r.json())
     .then(function(r){classSessions=r.sessions||[];renderSessionDD();}).catch(function(){});
 
+  // 출석·성적·과제를 한꺼번에 미리 물어둠(아래에서 차례로 그릴 때 기다리지 않게)
+  if(window.mkWarm) mkWarm([['getAttendance',{sessionId:sessionId}],['getExams',{sessionId:sessionId}],['getScores',{sessionId:sessionId}],['getHwItems',{sessionId:sessionId}],['getHwStatuses',{sessionId:sessionId}]]);
   document.getElementById('header-class').textContent=classInfo.name;
   var badge=document.getElementById('cls-badge-sm');
   if(badge){var n=classInfo.name||'?';badge.textContent=n[0];badge.style.background=badgeColor(n);}
@@ -1316,11 +1346,10 @@ async function loadFromPrevSession(){
 
 async function confirmAddStudents(){
   if(!samSelected.length){closeSamModal();return;}
-  for(var i=0;i<samSelected.length;i++){
-    var id=samSelected[i];
+  await Promise.all(samSelected.map(function(id){
     attMap[id]={status:'미정',memo:''};
-    await fetch(SU+'?action=setAttendance&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(id)+'&status=미정&memo=');
-  }
+    return fetch(SU+'?action=setAttendance&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(id)+'&status=미정&memo=');
+  }));
   // 새로 추가된 학생이 students 배열에 없으면 allSystemStudents에서 가져와 추가
   samSelected.forEach(function(id){
     if(!students.find(function(s){return s.id===id;})){
@@ -1343,7 +1372,7 @@ async function loadScores(){
   scoresMap={};
   (sr.scores||[]).forEach(function(s){
     if(!scoresMap[s.studentId])scoresMap[s.studentId]={};
-    scoresMap[s.studentId][s.examId]={score:s.score,pass:s.pass,feedback:s.feedback||'',examLeaveCount:s.examLeaveCount||0,examLeaveLog:s.examLeaveLog||[],objectiveScore:(s.objectiveScore!=null?s.objectiveScore:null),manualScores:s.manualScores||null,omrAnswers:s.omrAnswers||null,clinicTestScore:s.clinicTestScore||'',clinicTestDate:s.clinicTestDate||'',clinicTestSource:s.clinicTestSource||'',clinicTestBy:s.clinicTestBy||''};
+    scoresMap[s.studentId][s.examId]={score:s.score,pass:s.pass,feedback:s.feedback||'',examLeaveCount:s.examLeaveCount||0,examLeaveLog:s.examLeaveLog||[],lateOpenDate:s.lateOpenDate||'',wrongQuestions:s.wrongQuestions||null,objectiveScore:(s.objectiveScore!=null?s.objectiveScore:null),manualScores:s.manualScores||null,omrAnswers:s.omrAnswers||null,clinicTestScore:s.clinicTestScore||'',clinicTestDate:s.clinicTestDate||'',clinicTestSource:s.clinicTestSource||'',clinicTestBy:s.clinicTestBy||''};
   });
   renderScores();
 }
@@ -2804,14 +2833,16 @@ function renderExamList(){
       ? '<span style="font-size:11px;color:#cbd5e1;white-space:nowrap;">답안 등록 필요</span>'
       : (ex.submitOpen
         ? '<button type="button" onclick="event.stopPropagation();toggleExamOpenFromList(\''+ex.id+'\')" style="background:#dc2626;color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;min-height:38px;">■ 마감</button>'
-        : '<button type="button" onclick="event.stopPropagation();toggleExamOpenFromList(\''+ex.id+'\')" style="background:#16a34a;color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;min-height:38px;">▶ 응시 시작</button>'));
+        : '<button type="button" onclick="event.stopPropagation();toggleExamOpenFromList(\''+ex.id+'\')" style="background:#16a34a;color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;min-height:38px;">▶ 응시 시작</button>')
+      +'<button type="button" onclick="event.stopPropagation();wsOpenLate(\''+ex.id+'\')" style="background:#fff;color:#15803d;border:1.5px solid #86efac;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;min-height:38px;">🙋 한 명만 열기</button>'
+      +(ex.setA||ex.setB?'<button type="button" onclick="event.stopPropagation();wsOpenPrint(\''+ex.id+'\')" style="background:#fff;color:#1d4ed8;border:1.5px solid #93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;min-height:38px;">🖨 틀린 문제 뽑기</button>':''));
     var openBadge = ex.submitOpen ? '<span style="margin-left:6px;font-size:10px;font-weight:800;color:#16a34a;background:#dcfce7;padding:2px 7px;border-radius:20px;">🟢 응시 중</span>' : '';
     return '<div onclick="openExamDetail(\''+ex.id+'\')" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border:1px solid '+(ex.submitOpen?'#86efac':'#e2e8f0')+';border-radius:10px;margin-bottom:10px;cursor:pointer;background:'+(ex.submitOpen?'#f0fdf4':'#fff')+';flex-wrap:wrap;">'
       +'<div style="flex:1;min-width:120px;">'
       +'<div style="font-weight:600;font-size:14px;">'+escHtml(ex.name)+openBadge+'</div>'
       +(ex.range?'<div style="font-size:12px;color:#64748b;margin-top:3px;">'+escHtml(ex.range)+'</div>':'')
       +'</div>'
-      +'<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">'+liveBtn+'<span style="color:#94a3b8;font-size:18px;">›</span></div>'
+      +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'+liveBtn+'<span style="color:#94a3b8;font-size:18px;">›</span></div>'
       +'</div>';
   }).join('');
 }
@@ -2828,6 +2859,7 @@ function openExamDetail(examId){
   document.getElementById('exam-detail-timelimit').value=ex.timeLimitMin||'';
   toggleExamTimelimitField('exam-detail-type','exam-detail-timelimit-wrap');
   renderExamOpenState(ex);
+  wsMsg(''); wsRenderSlots();
   gradeSubmissions(false); // 학생이 폰으로 제출해둔 답안이 있으면 조용히 채점해서 성적에 넣어줌
   setScoreType(ex.scoreType||'score');
   document.getElementById('exam-list-view').style.display='none';
@@ -2951,10 +2983,10 @@ async function markAbsenteesForExam(examId){
     (sr.submissions||[]).forEach(function(s){ submittedIds[s.studentId]=true; });
     var noScore=students.filter(function(st){ return !((scoresMap[st.id]||{})[examId]) && !submittedIds[st.id]; });
     if(!noScore.length) return;
-    for(var i=0;i<noScore.length;i++){
-      var st=noScore[i];
-      await fetch(SU+'?action=setScore&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(st.id)+'&examId='+encodeURIComponent(examId)+'&score=&pass=absent&feedback=').then(function(r){return r.json();});
-    }
+    // 한 명씩 기다리면 인원수만큼 느려져서 동시에 저장
+    await Promise.all(noScore.map(function(st){
+      return fetch(SU+'?action=setScore&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(st.id)+'&examId='+encodeURIComponent(examId)+'&score=&pass=absent&feedback=').then(function(r){return r.json();});
+    }));
     await loadScores();
     renderScores();
   }catch(e){ console.warn('[미응시 자동표시] 실패:', e); }
@@ -2993,6 +3025,117 @@ async function gradeSubmissions(showAlert){
     renderScores();
     if(showAlert) alert(subs.length+'명의 제출 답안을 채점해서 성적에 넣었어요.');
   }catch(e){ if(showAlert) alert('채점 중 오류가 발생했어요.'); }
+}
+
+// ── 틀린 문제 변형 시험지 + 한 명만 열기 (2026-12-27, wrong-sheet.js) ──
+var wsSet='', wsBusy=false, wsPrintRows=[];
+function wsExam(id){ return exams.find(function(e){return e.id===id;}); }
+function wsMsg(t,bad){ ['ws-msg','ak-ws-msg'].forEach(function(id){ var el=document.getElementById(id); if(el){ el.textContent=t||''; el.style.color=bad?'#dc2626':'#1d4ed8'; } }); }
+function wsRenderSlots(){
+  var ex=wsExam(currentExamId), el=document.getElementById('ws-slots'); if(!ex||!el) return;
+  var base=(ex.setOTypes&&ex.setOTypes.length)?ex.setOTypes:(ex.questionCategories||[]);
+  var rows=[['O','원본 시험지','학생 다시보기·오답집에 쓰여요'],['A','변형 1차','주간지에 들어가요'],['B','변형 2차','2주 뒤 복습용 (있으면)']].map(function(r){
+    var n=ex['set'+r[0]], bad=(r[0]!=='O'&&n)?mkWS.mismatches(base, ex['set'+r[0]+'Types']):[];
+    var cnt=n&&ex.questionCount&&n!==ex.questionCount;
+    return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e2e8f0;">'
+      +'<div style="flex:1;min-width:0;"><div style="font-size:13.5px;font-weight:700;">'+r[1]+' <span style="font-weight:500;color:#94a3b8;font-size:12px;">'+r[2]+'</span></div>'
+      +'<div style="font-size:12px;color:'+(n?'#16a34a':'#94a3b8')+';">'+(n?'✅ '+n+'문제 저장됨'+(r[0]==='O'?(ex.setS?' · 해설도 있음':' · 해설 없음(다시 올리면 채워져요)'):''):'아직 없음')+'</div>'
+      +(bad.length?'<div style="font-size:12px;color:#b45309;">⚠️ '+bad.join(', ')+'번 유형이 원본과 달라요. 순서를 확인해주세요.</div>':'')
+      +(cnt?'<div style="font-size:12px;color:#b45309;">⚠️ 시험은 '+ex.questionCount+'문항인데 '+n+'번까지 있어요.</div>':'')+'</div>'
+      +'<button type="button" onclick="wsPick(\''+r[0]+'\')" style="min-height:44px;padding:0 14px;border:1.5px solid #93c5fd;background:#fff;color:#1d4ed8;border-radius:9px;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap;">'+(n?'다시 올리기':'PDF 올리기')+'</button></div>';
+  });
+  el.innerHTML=rows.join('');
+  document.getElementById('ak-ws-slots').innerHTML=rows.slice(1).join(''); // 답안 등록 창에도 변형 칸을 같이 보여줌
+}
+function wsPick(set){ if(wsBusy){ alert('지금 올리는 중이에요. 끝나면 눌러주세요.'); return; } wsSet=set; document.getElementById('ws-file').click(); }
+async function wsStore(examId,set,f,step){
+  var r=await mkWS.saveSet(examId,set,f,step), ex=wsExam(examId);
+  if(ex){ ex['set'+set]=r.max; ex['set'+set+'Types']=r.types; }
+  if(ex&&set==='O') ex.setS=r.solutions;
+  mkWS.clearCache();
+  if(examId===currentExamId) wsRenderSlots();
+  return r;
+}
+async function wsUpload(input){
+  var f=input.files&&input.files[0], set=wsSet, id=currentExamId; input.value=''; if(!f) return;
+  wsBusy=true;
+  try{
+    var r=await wsStore(id,set,f,function(t){ wsMsg(t); });
+    wsMsg('✅ '+mkWS.SET_NAME[set]+' '+r.count+'문제를 저장했어요.'+(set==='O'?(r.solutions?' 해설 '+r.solutions+'개도 저장했어요.':'\n⚠️ 해설은 이 PDF에 없어요. 해설까지 넣어서 받은 PDF를 올리면 학생이 해설도 볼 수 있어요.'):'')+(r.missing.length?'\n⚠️ '+r.missing.join(', ')+'번은 PDF에서 못 찾았어요.':''), r.missing.length>0);
+  }catch(e){ wsMsg('❌ '+(e.message||e), true); }
+  wsBusy=false;
+}
+// 답안 등록에서 올린 매쓰플랫 문제지를 원본으로 조용히 보관 — 실패해도 답안 등록에는 영향 없음
+function wsSaveOriginal(id,f){ wsStore(id,'O',f).catch(function(e){ console.warn('[원본 문제 보관] 실패:', e); if(window.mkToast) mkToast('⚠️ 원본 문제 보관은 실패했어요. 시험 화면의 "원본 시험지"에서 다시 올려주세요.',5000); }); }
+
+// 이 시험의 학생별 상태: 채점을 먼저 끝낸 뒤 점수·제출 기록으로 판단
+async function wsStatuses(ex){
+  var prev=currentExamId; currentExamId=ex.id;
+  try{ await gradeSubmissions(false); }finally{ currentExamId=prev; }
+  var rs=await Promise.all([
+    fetch(SU+'?action=getScores&sessionId='+encodeURIComponent(sessionId)).then(function(r){return r.json();}),
+    fetch(SU+'?action=getExamSubmissions&examId='+encodeURIComponent(ex.id)).then(function(r){return r.json();}) ]);
+  if(!rs[0].scores||!rs[1].submissions) throw new Error('기록을 불러오지 못했어요.');
+  var sc={}, sb={}; rs[0].scores.forEach(function(s){ if(s.examId===ex.id) sc[s.studentId]=s; }); rs[1].submissions.forEach(function(s){ sb[s.studentId]=s; });
+  return students.slice().sort(function(a,b){return (a.name||'').localeCompare(b.name||'','ko');}).map(function(st){
+    var w=mkWrongStatus(sc[st.id], sb[st.id], (sessionInfo&&sessionInfo.date)||'');
+    return { st:st, w:w, late:(sc[st.id]||{}).lateOpenDate||'' };
+  });
+}
+function wsShow(title,html){ document.getElementById('ws-modal-title').textContent=title; document.getElementById('ws-modal-body').innerHTML=html; document.getElementById('ws-modal').classList.add('show'); }
+async function wsOpenPrint(id){
+  var ex=wsExam(id); if(!ex) return;
+  if(!ex.setA&&!ex.setB){ alert('먼저 이 시험의 변형 시험지 PDF를 올려주세요.\n(시험을 눌러 들어가면 "틀린 문제 변형 시험지" 칸이 있어요)'); return; }
+  wsShow('🖨 틀린 문제 뽑기','<div style="padding:30px;text-align:center;color:#94a3b8;">불러오는 중...</div>');
+  try{ wsPrintRows=await wsStatuses(ex); }catch(e){ wsShow('🖨 틀린 문제 뽑기','<div style="padding:24px;color:#dc2626;">'+escHtml(e.message||e)+'</div>'); return; }
+  var sel=ex.setA?'A':'B';
+  wsShow('🖨 틀린 문제 뽑기','<div style="font-size:13px;color:#64748b;margin-bottom:10px;">'+escHtml(ex.name)+' · 시험 기록이 없는 학생은 <b>전 문항</b>이 나가요.</div>'
+    +'<select id="ws-print-set" style="width:100%;min-height:44px;border:1.5px solid #e2e8f0;border-radius:9px;font-size:16px;padding:0 10px;margin-bottom:10px;">'
+    +(ex.setA?'<option value="A">변형 1차 (시험 본 날 숙제)</option>':'')+(ex.setB?'<option value="B">변형 2차 (2주 뒤 숙제)</option>':'')+'</select>'
+    +wsPrintRows.map(function(r,i){
+      var n=r.w.wrong.length, off=!r.w.full&&!n;
+      var t=r.w.full?'<span style="color:#b45309;">시험 기록 없음 → 전 문항</span>':(r.w.unknown?'<span style="color:#b45309;">봤지만 틀린 번호 기록이 없어요</span>':(n?'틀린 번호 '+r.w.wrong.join(', '):'<span style="color:#16a34a;">전부 맞음</span>'));
+      return '<label style="display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 0;border-top:1px solid #f1f5f9;font-size:14px;'+(off?'opacity:.55;':'cursor:pointer;')+'"><input type="checkbox" class="ws-chk" data-i="'+i+'" '+(off?'disabled':'checked')+' style="width:20px;height:20px;flex-shrink:0;"><b style="min-width:58px;">'+escHtml(r.st.name)+'</b><span style="font-size:13px;color:#475569;">'+t+'</span></label>';
+    }).join('')
+    +'<button id="ws-print-btn" onclick="wsPrint(\''+ex.id+'\')" style="width:100%;min-height:48px;margin-top:12px;background:#1d4ed8;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:800;cursor:pointer;">선택한 학생 시험지 만들기</button>');
+  document.getElementById('ws-print-set').value=sel;
+}
+async function wsPrint(id){
+  var ex=wsExam(id), set=document.getElementById('ws-print-set').value, btn=document.getElementById('ws-print-btn');
+  var rows=Array.from(document.querySelectorAll('.ws-chk:checked')).map(function(c){ return wsPrintRows[Number(c.dataset.i)]; });
+  if(!rows.length){ alert('학생을 한 명 이상 골라주세요.'); return; }
+  var all=[]; for(var q=1;q<=ex['set'+set];q++) all.push(q);
+  btn.disabled=true;
+  try{
+    var r=await mkWS.buildPdf(rows.map(function(x){
+      var qs=x.w.full?all:x.w.wrong;
+      return { name:x.st.name, title:'틀린 문제 다시 풀기', sub:ex.name+' · '+mkWS.SET_NAME[set]+' · '+(x.w.full?'전 문항 ':'')+qs.length+'문제', items:qs.map(function(q){ return {examId:ex.id,set:set,q:q,label:q}; }) };
+    }),{ onStep:function(t){ btn.textContent=t; } });
+    mkWS.showResult(r, ex.name+'_'+mkWS.SET_NAME[set]+'.pdf');
+  }catch(e){ alert('만들지 못했어요.\n'+(e.message||e)); }
+  btn.disabled=false; btn.textContent='선택한 학생 시험지 만들기';
+}
+// 다른 날 온 학생 한 명에게만 오늘 하루 열어주기 (반 전체 "응시 시작"과 별개)
+async function wsOpenLate(id){
+  var ex=wsExam(id); if(!ex) return;
+  wsShow('🙋 한 명만 열기','<div style="padding:30px;text-align:center;color:#94a3b8;">불러오는 중...</div>');
+  try{
+    var rows=await wsStatuses(ex), today=new Date().toLocaleDateString('sv-SE');
+    wsShow('🙋 한 명만 열기','<div style="font-size:13px;color:#64748b;margin-bottom:10px;line-height:1.5;">'+escHtml(ex.name)+'<br>다른 날 온 학생만 골라 열어주세요. <b>오늘 하루만</b> 그 학생 폰에 시험이 떠요.</div>'
+      +rows.map(function(r){
+        var open=r.late===today;
+        return '<div style="display:flex;align-items:center;gap:10px;min-height:52px;border-top:1px solid #f1f5f9;font-size:14px;"><b style="flex:1;">'+escHtml(r.st.name)+'</b>'
+          +(!r.w.full?'<span style="font-size:13px;color:#16a34a;">이미 봤어요</span>'
+          :(open?'<span style="font-size:12.5px;color:#16a34a;font-weight:700;">🟢 열림</span>':'')+'<button onclick="wsSetLate(\''+ex.id+'\',\''+escHtml(r.st.id)+'\','+(!open)+',this)" style="min-height:44px;padding:0 16px;border:none;border-radius:9px;font-size:13.5px;font-weight:800;cursor:pointer;color:#fff;background:'+(open?'#94a3b8':'#16a34a')+';">'+(open?'닫기':'열어주기')+'</button>')+'</div>';
+      }).join(''));
+  }catch(e){ wsShow('🙋 한 명만 열기','<div style="padding:24px;color:#dc2626;">'+escHtml(e.message||e)+'</div>'); }
+}
+async function wsSetLate(examId,sid,open,btn){
+  btn.disabled=true;
+  var r=await fetch(SU+'?action=setExamLateOpen&examId='+encodeURIComponent(examId)+'&sessionId='+encodeURIComponent(sessionId)+'&studentId='+encodeURIComponent(sid)+'&open='+open).then(function(r){return r.json();});
+  if(!r||!r.success) alert((r&&r.msg)||'저장하지 못했어요.');
+  else { await loadScores(); }
+  wsOpenLate(examId);
 }
 
 // ── 답안 등록 (OMR 자동채점용) ──
@@ -3280,7 +3423,7 @@ async function akSmartUpload(input){
   if(!files.length) return;
   var btn=document.getElementById('ak-file-btn'), label=btn.textContent;
   btn.disabled=true;
-  var typeMap=null, ansList=null, usedAi=false, newTypes=0, aiTypes=false, merged=0, classifyCand=null;
+  var typeMap=null, ansList=null, usedAi=false, newTypes=0, aiTypes=false, merged=0, classifyCand=null, sheetName='', extra=[];
   try{
     for(var i=0;i<files.length;i++){
       var f=files[i];
@@ -3289,6 +3432,11 @@ async function akSmartUpload(input){
       var lines=null;
       if(/pdf/i.test(f.type||'')||/\.pdf$/i.test(f.name)){
         try{ lines=await akPdfTokens(await f.arrayBuffer()); }catch(e){ lines=null; }
+      }
+      // 문제지는 첫 번째만 원본으로 씀 — 변형까지 같이 고르면 정답·원본 그림이 변형 것으로 덮이므로 건너뛰고 알려줌
+      if(lines && Object.keys(akParseMathflatTokens(lines)).length){
+        if(sheetName){ extra.push(f.name); continue; }
+        sheetName=f.name;
       }
       if(lines){
         if(!typeMap){
@@ -3299,6 +3447,8 @@ async function akSmartUpload(input){
           var al=akParseAnswersFromLines(lines);
           if(al.length) ansList=al;
         }
+        // 매쓰플랫 문제지면 원본 문제도 잘라서 보관(오답 시험지용). 시험지 코드(A/B/C)별 답안을 넣는 중이면 제외
+        if(akCurCode==='' && Object.keys(akParseMathflatTokens(lines)).length) wsSaveOriginal(currentExamId, f);
         if(typeMap && ansList) continue;
         if(Object.keys(akParseMathflatTokens(lines)).length) continue; // 문제지는 정답이 없으니 AI에 안 보냄
       }
@@ -3382,7 +3532,7 @@ async function akSmartUpload(input){
       +(newTypes?'(새 유형 '+newTypes+'개 등록)':'')
       +(merged?'(예전 AI 유형 '+merged+'개를 매쓰플랫 이름으로 통일)':''));
     if(!msg.length) akQuickMsg('❌ 정답도 유형도 못 찾았어요. 매쓰플랫 시험지/정답표 파일이 맞는지 확인해주세요.', true);
-    else akQuickMsg('✅ '+msg.join(' · ')+' 채웠어요. 확인하고 저장을 눌러주세요.');
+    else akQuickMsg('✅ '+msg.join(' · ')+' 채웠어요. 확인하고 저장을 눌러주세요.'+(extra.length?' ⚠️ 문제지가 여러 개라 '+sheetName+'만 원본으로 썼어요. 이게 변형이면 원본만 다시 올려주세요. 변형은 아래 "변형 1차" 칸에 올려요.':''), extra.length>0);
   }catch(e){ akQuickMsg('❌ 오류: '+e.message, true); }
   finally{ btn.disabled=false; btn.textContent=label; }
 }
@@ -3617,6 +3767,8 @@ async function saveAnswerKey(){
     // 방금 저장한 코드의 답안을 메모리에도 반영(탭 ✓ 표시·다른 코드로 갔다 와도 유지)
     if(akCurCode==='') akKeyFull.answerKey=akRows.slice();
     else { akKeyFull.codeKeys=akKeyFull.codeKeys||{}; akKeyFull.codeKeys[akCurCode]=akRows.slice(); }
+    // 처음 나온 유형만 개념 포인트를 만들어 둠(유형마다 한 번) — 실패해도 답안 저장에는 영향 없음
+    mkWS.fillConcepts(akRows.map(function(x){return x.category;})).catch(function(e){ console.warn('[개념 포인트] 실패:', e); });
     var ex=exams.find(function(e){return e.id===currentExamId;});
     if(ex){ ex.hasAnswerKey=true; ex.questionCount=akRows.length; }
     // 개수형 시험은 "총 문항 수"가 곧 문항 수 — 답안 등록에서 바꾼 문항 수를 위쪽 칸과 저장값에도 반영

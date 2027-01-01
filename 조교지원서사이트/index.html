@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>조교 지원서 | 김민관 수학</title>
+<meta name="description" content="함께할 조교 선생님을 찾습니다">
+<meta property="og:type" content="website">
+<meta property="og:title" content="김민관 수학 조교 지원">
+<meta property="og:description" content="함께할 조교 선생님을 찾습니다">
+<meta property="og:url" content="https://mingwan0309.github.io/assistant-apply/">
+<meta property="og:image" content="https://mingwan0309.github.io/assistant-apply/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{overflow-x:hidden;}
+body{font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;background:#f1f5f9;color:#1e293b;line-height:1.5;}
+[hidden]{display:none!important;}
+.hello{max-width:960px;margin:0 auto;min-height:100vh;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:44px;padding:32px 20px;}
+.hello-photo{width:100%;height:auto;border-radius:18px;display:block;}
+.hello h1{font-size:36px;font-weight:900;letter-spacing:-.5px;}
+.hello-sub{font-size:17px;color:#475569;margin-top:4px;}
+.hello ul{list-style:none;margin-top:22px;border-top:1px solid #cbd5e1;}
+.hello li{padding:11px 0;border-bottom:1px solid #cbd5e1;font-size:16px;font-weight:600;}
+.hello .send{margin-top:24px;}
+.top{background:#1b3583;color:#fff;padding:36px 20px 76px;}
+.top-in,.wrap{max-width:720px;margin:0 auto;}
+.top img{height:38px;width:auto;background:#fff;border-radius:8px;padding:4px 8px;display:block;margin-bottom:20px;}
+.top h1{font-size:28px;font-weight:900;letter-spacing:-.5px;}
+.top p{margin-top:8px;font-size:15px;color:#dbe4ff;}
+.wrap{padding:0 16px 48px;margin-top:-48px;}
+.card{background:#fff;border-radius:16px;padding:24px;margin-bottom:14px;box-shadow:0 1px 6px rgba(15,23,42,.07);}
+.card h2{font-size:18px;font-weight:800;margin-bottom:16px;}
+.card h2 small{font-size:13px;font-weight:500;color:#64748b;margin-left:6px;}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;}
+.row:last-child{margin-bottom:0;}
+.row.three{grid-template-columns:1fr 1fr 1fr;}
+.row.one{grid-template-columns:1fr;}
+.f label,.lab{display:block;font-size:14px;font-weight:700;color:#334155;margin-bottom:6px;}
+.req{color:#dc2626;}
+input[type=text],input[type=tel],input[type=number],input[type=date],select,textarea{width:100%;min-width:0;min-height:48px;padding:11px 13px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:16px;font-family:inherit;color:#1e293b;background:#fff;}
+textarea{resize:vertical;min-height:120px;line-height:1.6;}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;height:48px;}
+input[type=date]::-webkit-date-and-time-value{text-align:left;}
+input:focus,select:focus,textarea:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15);}
+.bad{border-color:#dc2626!important;background:#fef2f2!important;}
+.who{display:grid;grid-template-columns:150px 1fr;gap:22px;}
+.who .row:last-child{margin-bottom:0;}
+.photo{width:150px;height:200px;border:2px dashed #94a3b8;border-radius:12px;background:#f8fafc center/cover no-repeat;display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;font-weight:700;color:#475569;cursor:pointer;}
+.photo.on{border-style:solid;border-color:#cbd5e1;color:transparent;}
+.photo-in{position:absolute;opacity:0;width:1px;height:1px;}
+.photo-in:focus-visible + .photo{box-shadow:0 0 0 3px rgba(37,99,235,.4);}
+.photo-sub{font-size:13px;color:#64748b;margin-top:6px;text-align:center;}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;border:1.5px solid transparent;border-radius:12px;}
+.day{min-height:48px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff;font-size:16px;font-weight:700;font-family:inherit;color:#475569;cursor:pointer;}
+.day.on{background:#2563eb;border-color:#2563eb;color:#fff;}
+.time{display:grid;grid-template-columns:64px 1fr 16px 1fr;gap:8px;align-items:center;margin-top:10px;font-weight:700;text-align:center;}
+.hint{font-size:13px;color:#64748b;margin-top:8px;}
+.agree-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;font-size:14px;color:#475569;line-height:1.7;}
+.agree{display:flex;align-items:center;gap:10px;min-height:48px;margin-top:10px;font-size:15px;font-weight:700;cursor:pointer;border:1.5px solid transparent;border-radius:10px;}
+.agree input{width:22px;height:22px;flex-shrink:0;}
+.msg{color:#dc2626;font-size:15px;font-weight:700;margin-bottom:10px;}
+.send{width:100%;min-height:56px;border:none;border-radius:14px;background:#2563eb;color:#fff;font-size:18px;font-weight:800;font-family:inherit;cursor:pointer;}
+.send:hover{background:#1d4ed8;}
+.send:disabled{background:#64748b;cursor:default;}
+.done{text-align:center;padding:52px 24px;}
+.done h2{font-size:22px;margin-bottom:10px;}
+@media(max-width:768px){
+  .hello{display:block;padding:0 0 96px;min-height:0;}
+  .hello-photo{border-radius:0;height:42vh;height:42svh;object-fit:cover;object-position:50% 14%;}
+  .hello-in{padding:18px 20px 0;}
+  .hello ul{margin-top:14px;}
+  .hello li{padding:9px 0;}
+  .hello h1{font-size:29px;}
+  .hello .send{position:fixed;left:16px;right:16px;bottom:max(16px,env(safe-area-inset-bottom));width:auto;margin:0;z-index:5;}
+  .top{padding:26px 20px 70px;}
+  .top h1{font-size:25px;}
+  .card{padding:20px 16px;}
+  .who{grid-template-columns:1fr;}
+  .photo-box{justify-self:center;}
+  .row.three{grid-template-columns:1fr 1fr;}
+  .days{gap:5px;}
+}
+</style>
+</head>
+<body>
+<div class="hello" id="hello">
+  <img class="hello-photo" src="teacher.jpg" alt="김민관 선생님" width="900" height="1125">
+  <div class="hello-in">
+    <h1>김민관 수학</h1>
+    <p class="hello-sub">함께할 조교 선생님을 찾습니다</p>
+    <ul id="career-list"></ul>
+    <button type="button" class="send" id="go">이력서 제출</button>
+  </div>
+</div>
+<div id="apply" hidden>
+<div class="top"><div class="top-in">
+  <img src="logo.png" alt="김민관 수학">
+  <h1>조교 지원서</h1>
+  <p>작성한 내용은 선생님만 볼 수 있어요. 다른 지원자에게는 보이지 않습니다.</p>
+</div></div>
+
+<div class="wrap">
+<form id="form" novalidate>
+  <div class="card">
+    <h2>기본 정보</h2>
+    <div class="who">
+      <div class="photo-box">
+        <input type="file" id="photo-in" class="photo-in" accept="image/*" aria-label="사진 고르기">
+        <label class="photo" id="photo" for="photo-in">📷<br>사진 올리기</label>
+        <div class="photo-sub" id="photo-sub">얼굴이 보이는 사진 <span class="req">*</span></div>
+      </div>
+      <div>
+        <div class="row">
+          <div class="f"><label for="name">이름 <span class="req">*</span></label><input type="text" id="name" maxlength="30" autocomplete="name"></div>
+          <div class="f"><label for="age">나이 <span class="req">*</span></label><input type="number" id="age" inputmode="numeric" min="15" max="80" placeholder="만 나이"></div>
+        </div>
+        <div class="row one"><div class="f"><label for="phone">연락처 <span class="req">*</span></label><input type="tel" id="phone" maxlength="20" autocomplete="tel" placeholder="010-0000-0000"></div></div>
+        <div class="row one"><div class="f"><label for="area">사는 곳</label><input type="text" id="area" maxlength="60" placeholder="동까지만 적어주세요"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>학력</h2>
+    <div class="row">
+      <div class="f"><label for="school">대학교 <span class="req">*</span></label><input type="text" id="school" maxlength="60"></div>
+      <div class="f"><label for="major">학과 <span class="req">*</span></label><input type="text" id="major" maxlength="60"></div>
+    </div>
+    <div class="row">
+      <div class="f"><label for="schoolState">학년 / 상태 <span class="req">*</span></label>
+        <select id="schoolState"><option value="">선택</option><option>입학 예정</option><option>1학년 재학</option><option>2학년 재학</option><option>3학년 재학</option><option>4학년 재학</option><option>5학년 이상 재학</option><option>휴학</option><option>졸업 예정</option><option>졸업</option><option>대학원</option><option>기타</option></select></div>
+      <div class="f"><label for="admission">입학 전형 <span class="req">*</span></label>
+        <select id="admission"><option value="">선택</option><option>수시</option><option>논술전형</option><option>정시</option><option>편입</option><option>기타</option></select></div>
+    </div>
+    <div class="row one">
+      <div class="f"><label for="highSchool">출신 고등학교</label><input type="text" id="highSchool" maxlength="60"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>수능 등급</h2>
+    <div class="row">
+      <div class="f"><label for="csatMath">수학 <span class="req">*</span></label><select id="csatMath" data-grade="미응시"></select></div>
+      <div class="f"><label for="csatMathSel">수학 선택과목</label><select id="csatMathSel"><option value="">선택</option><option>미적분</option><option>기하</option><option>확률과 통계</option><option>가형</option><option>나형</option></select></div>
+    </div>
+    <div class="row one"><div class="f"><label for="csatYear">응시 학년도</label><input type="text" id="csatYear" maxlength="20" placeholder="예: 2026학년도"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>고등학교 내신 등급</h2>
+    <div class="row">
+      <div class="f"><label for="gpaMath">수학 평균 <span class="req">*</span></label><input type="text" id="gpaMath" maxlength="20" placeholder="예: 1.3"></div>
+      <div class="f"><label for="gpaAll">전체 평균</label><input type="text" id="gpaAll" maxlength="20" placeholder="예: 1.8"></div>
+    </div>
+    <div class="hint">내신이 없으면 "없음"이라고 적어주세요.</div>
+  </div>
+
+  <div class="card">
+    <h2>근무 가능 시간</h2>
+    <div class="row one">
+      <div class="f"><label for="startDate">시작 가능일 <span class="req">*</span></label><input type="date" id="startDate"></div>
+      <div class="f"><label for="period">근무 가능 기간 <span class="req">*</span></label>
+        <select id="period"><option value="">선택</option><option>3개월 미만</option><option>3개월 이상</option><option>6개월 이상</option><option>1년 이상</option><option>2년 이상</option></select></div>
+    </div>
+    <div class="lab">가능한 요일을 모두 눌러주세요 <span class="req">*</span></div>
+    <div class="days" id="days"></div>
+    <div id="times"></div>
+    <div class="row one" style="margin-top:14px;"><div class="f"><label for="timeNote">시간 관련해서 알려줄 점</label><input type="text" id="timeNote" maxlength="300" placeholder="예: 시험기간에는 주말만 가능해요"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>이력과 소개</h2>
+    <div class="row one"><div class="f"><label for="career">이력</label><textarea id="career" maxlength="2000" placeholder="학원·과외·조교 경험을 기간과 함께 적어주세요.&#10;없으면 비워두셔도 됩니다."></textarea></div></div>
+    <div class="row one"><div class="f"><label for="intro">하고 싶은 말</label><textarea id="intro" maxlength="2000" placeholder="지원한 이유나 자신 있는 점을 자유롭게 적어주세요."></textarea></div></div>
+  </div>
+
+  <div class="card">
+    <h2>개인정보 수집·이용 동의</h2>
+    <div class="agree-box">
+      <b>받는 곳</b> 김민관 수학<br>
+      <b>목적</b> 조교 채용 심사와 연락<br>
+      <b>항목</b> 사진, 이름, 나이, 연락처, 사는 곳, 학력, 성적, 이력, 근무 가능 시간, 직접 적은 내용<br>
+      <b>보관 기간</b> 제출일로부터 6개월, 이후 삭제<br>
+      동의하지 않을 수 있지만, 그 경우 지원서를 낼 수 없습니다.
+    </div>
+    <label class="agree" id="agree-row"><input type="checkbox" id="agree"> 위 내용에 동의합니다 <span class="req">*</span></label>
+  </div>
+
+  <div class="msg" id="msg" role="alert" hidden></div>
+  <button class="send" id="send" type="submit">이력서 제출하기</button>
+</form>
+
+<div class="card done" id="done" hidden>
+  <h2>지원서가 제출됐어요</h2>
+  <p>확인 후 적어주신 연락처로 연락드리겠습니다.</p>
+</div>
+</div>
+</div>
+
+<script>
+firebase.initializeApp({ apiKey:'AIzaSyCJR-nKFY9qNxMma-dj_7x3FB1BwEDzkRY', authDomain:'mkmath-54f5d.firebaseapp.com', projectId:'mkmath-54f5d', appId:'1:238083527582:web:bdcc88f52ccaae85563c8f' });
+var db = firebase.firestore().collection('ta_applications');
+var DAYS = ['월','화','수','목','금','토','일'];
+var FIELDS = ['name','age','phone','area','school','major','schoolState','admission','highSchool','csatYear','csatMath','csatMathSel','gpaMath','gpaAll','startDate','period','timeNote','career','intro'];
+var NEED = { name:'이름', age:'나이', phone:'연락처', school:'대학교', major:'학과', schoolState:'학년 / 상태', admission:'입학 전형', csatMath:'수능 수학 등급', gpaMath:'내신 수학 평균', startDate:'시작 가능일', period:'근무 가능 기간' };
+var photo = '', picked = {}, lastTime = ['18:00','22:00'], dirty = false, sent = false;
+function $(id){ return document.getElementById(id); }
+
+// 첫 화면에 보이는 선생님 이력. 한 줄에 하나씩. 비어 있으면 목록이 안 보임
+var CAREER = ['現 사과나무학원 대표강사', '前 메가스터디 목동 러셀', '前 목동 삽자루수학학원', '前 스카이에듀 온라인강사'];
+CAREER.forEach(function(t){ var li = document.createElement('li'); li.textContent = t; $('career-list').appendChild(li); });
+$('career-list').hidden = !CAREER.length;
+// 뒤로 가기를 누르면 사이트를 나가지 않고 첫 화면으로 돌아가게 함(쓰던 내용은 그대로 남음)
+// 주소는 바꾸지 않음: 어느 화면에서 복사하든 같은 링크가 되고, 받은 사람은 항상 첫 화면부터 봄
+function showView(on){ $('hello').hidden = on; $('apply').hidden = !on; window.scrollTo(0,0); }
+history.replaceState(null, '', location.pathname);
+$('go').onclick = function(){ history.pushState({ apply:1 }, ''); showView(true); };
+window.addEventListener('popstate', function(e){ showView(!!(e.state && e.state.apply)); }); showView(false);
+
+document.querySelectorAll('[data-grade]').forEach(function(s){
+  s.add(new Option('선택',''));
+  for (var i=1;i<=9;i++) s.add(new Option(i+'등급'));
+  s.add(new Option(s.dataset.grade));
+});
+
+// 요일 버튼 → 누른 요일만 시간 칸이 생김. 새로 누른 요일은 직전에 고른 시간으로 채움
+DAYS.forEach(function(d){
+  var b = document.createElement('button');
+  b.type = 'button'; b.className = 'day'; b.textContent = d; b.setAttribute('aria-pressed','false');
+  b.onclick = function(){
+    if (picked[d]) delete picked[d]; else picked[d] = lastTime.slice();
+    b.classList.toggle('on', !!picked[d]); b.setAttribute('aria-pressed', String(!!picked[d]));
+    $('days').classList.remove('bad'); dirty = true; drawTimes();
+  };
+  $('days').appendChild(b);
+});
+function timeSelect(d, i){
+  var s = document.createElement('select');
+  s.setAttribute('aria-label', d+'요일 '+(i?'끝':'시작')+' 시간');
+  for (var m=8*60; m<=24*60; m+=30) s.add(new Option(String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')));
+  s.value = picked[d][i];
+  s.onchange = function(){ picked[d][i] = s.value; lastTime = picked[d].slice(); s.parentNode.querySelectorAll('select').forEach(function(x){ x.classList.remove('bad'); }); };
+  return s;
+}
+function drawTimes(){
+  $('times').textContent = '';
+  DAYS.forEach(function(d){
+    if (!picked[d]) return;
+    var r = document.createElement('div'); r.className = 'time'; r.dataset.day = d;
+    var n = document.createElement('span'); n.textContent = d+'요일';
+    var w = document.createElement('span'); w.textContent = '~';
+    r.append(n, timeSelect(d,0), w, timeSelect(d,1));
+    $('times').appendChild(r);
+  });
+}
+
+// 사진은 3:4로 잘라 작게 줄여서 지원서 안에 같이 넣음(구글 드라이브 공개 링크를 만들지 않음)
+$('photo-in').onchange = function(){
+  var file = this.files[0]; this.value = '';
+  if (!file) return;
+  var url = URL.createObjectURL(file), img = new Image();
+  img.onload = function(){
+    var W=480, H=640, k=Math.max(W/img.naturalWidth, H/img.naturalHeight), w=img.naturalWidth*k, h=img.naturalHeight*k;
+    var c = document.createElement('canvas'); c.width=W; c.height=H;
+    var g = c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,W,H); g.drawImage(img,(W-w)/2,(H-h)/2,w,h);
+    var q=.85; do { photo = c.toDataURL('image/jpeg', q); q-=.15; } while (photo.length>200000 && q>.2);
+    URL.revokeObjectURL(url);
+    $('photo').style.backgroundImage = 'url('+photo+')';
+    $('photo').classList.add('on'); $('photo').classList.remove('bad');
+    $('photo-sub').textContent = '눌러서 다시 고르기'; dirty = true;
+  };
+  img.onerror = function(){ URL.revokeObjectURL(url); showMsg('이 사진은 열 수 없어요. 다른 사진(JPG, PNG)으로 골라주세요.'); };
+  img.src = url;
+};
+
+function showMsg(t){ $('msg').textContent = t; $('msg').hidden = !t; }
+$('form').addEventListener('input', function(e){ dirty = true; e.target.classList.remove('bad'); if (e.target.id==='agree') $('agree-row').classList.remove('bad'); });
+window.addEventListener('beforeunload', function(e){ if (dirty && !sent) { e.preventDefault(); e.returnValue = ''; } });
+
+$('form').onsubmit = function(e){
+  e.preventDefault();
+  if ($('send').disabled) return;
+  document.querySelectorAll('.bad').forEach(function(x){ x.classList.remove('bad'); });
+  var miss = [], first = null;
+  function bad(el, label){ el.classList.add('bad'); miss.push(label); if (!first) first = el; }
+  var p = { photo:photo, status:'new' };
+  FIELDS.forEach(function(k){ p[k] = $(k).value.trim(); });
+  // 화면에서 뺀 칸. Firebase 규칙이 이 이름들을 요구하므로 빈 값으로 보냄(빼면 제출이 거부됨)
+  ['csatKor','csatEng','csatTam1','csatTam2'].forEach(function(k){ p[k] = ''; });
+  if (!photo) bad($('photo'), '사진');
+  Object.keys(NEED).forEach(function(k){
+    var v = p[k], ok = !!v;
+    if (k==='age') ok = +v>=15 && +v<=80;
+    if (k==='phone') ok = v.replace(/\D/g,'').length>=9;
+    if (!ok) bad($(k), NEED[k]);
+  });
+  var on = DAYS.filter(function(d){ return picked[d]; });
+  if (!on.length) bad($('days'), '가능한 요일');
+  on.forEach(function(d){ if (picked[d][0] >= picked[d][1]) document.querySelectorAll('.time[data-day="'+d+'"] select').forEach(function(s,i){ if (i) bad(s, d+'요일 끝 시간'); else s.classList.add('bad'); }); });
+  if (!$('agree').checked) bad($('agree-row'), '개인정보 동의');
+  if (miss.length) { showMsg('확인해주세요: '+miss.join(', ')); first.scrollIntoView({ block:'center', behavior:'smooth' }); return; }
+  // 전형은 학년/상태 뒤에 붙여 저장(Firebase 규칙이 새 칸 이름을 받지 않음. 합쳐서 20자 이내여야 함)
+  p.schoolState += ' · ' + p.admission; delete p.admission;
+
+  showMsg('');
+  p.days = on.map(function(d){ return d+' '+picked[d][0]+'~'+picked[d][1]; }).join(', ');
+  var btn = $('send'); btn.disabled = true; btn.textContent = '제출하는 중...';
+  var slow = setTimeout(function(){ showMsg('인터넷이 느려서 오래 걸리고 있어요. 창을 닫지 말고 기다려주세요.'); }, 12000);
+  var now = new Date(), two = function(n){ return String(n).padStart(2,'0'); };
+  p.createdAt = now.getFullYear()+'.'+two(now.getMonth()+1)+'.'+two(now.getDate())+' '+two(now.getHours())+':'+two(now.getMinutes());
+  db.doc().set(p).then(function(){
+    clearTimeout(slow);
+    sent = true; $('form').hidden = true; $('done').hidden = false; window.scrollTo(0,0);
+  }).catch(function(err){
+    clearTimeout(slow); btn.disabled = false; btn.textContent = '이력서 제출하기';
+    showMsg('제출하지 못했어요. 적은 내용은 그대로 있으니 잠시 뒤 다시 눌러주세요.'+(err.message ? ' ('+err.message.slice(0,60)+')' : ''));
+  });
+};
+</script>
+</body>
+</html>

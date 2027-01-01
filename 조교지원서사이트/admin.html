@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>지원서 보기 | 선생님 전용</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+[hidden]{display:none!important;}
+html,body{overflow-x:hidden;}
+body{font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;background:#f1f5f9;color:#1e293b;line-height:1.5;}
+.wrap{max-width:1040px;margin:0 auto;padding:24px 16px 48px;}
+.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;}
+h1{font-size:24px;font-weight:900;}
+.out{min-height:44px;padding:0 12px;border:none;background:none;color:#475569;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;}
+.card{background:#fff;border-radius:14px;padding:22px;}
+.login{max-width:380px;margin:12vh auto 0;}
+.login h1{margin-bottom:16px;}
+.login input{width:100%;min-height:50px;padding:11px 13px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:16px;font-family:inherit;}
+.login label{display:block;font-size:14px;font-weight:700;margin-bottom:6px;}
+.login button{width:100%;min-height:50px;margin-top:12px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-weight:800;font-family:inherit;cursor:pointer;}
+.err{color:#dc2626;font-size:14px;font-weight:700;margin-top:10px;}
+.big{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;margin-top:8px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-weight:800;font-family:inherit;text-decoration:none;cursor:pointer;}
+#taa-list .card ol{margin:12px 0 0 20px;}#taa-list .card li{margin-bottom:16px;}
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9;align-items:center;justify-content:center;}
+.modal-bg.show{display:flex;}
+.modal{background:#fff;border-radius:18px;width:90%;}
+.fg{margin-bottom:14px;}
+.fg label{display:block;font-size:13px;font-weight:700;color:#475569;margin-bottom:5px;}
+#taa-status,#taa-memo{background:#fff;color:#1e293b;}
+.modal-btns{display:flex;gap:10px;}
+.modal-btns button{flex:1;min-height:46px;border:none;border-radius:9px;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;}
+.btn-ok{background:#2563eb;color:#fff;}.btn-cl{background:#f1f5f9;color:#475569;}.btn-red{background:#fef2f2;color:#dc2626;}
+.taa-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;}
+.taa-bar select,.taa-bar button,.taa-bar a{min-height:44px;padding:9px 14px;border:1.5px solid #cbd5e1;border-radius:9px;background:#fff;font-size:14px;font-weight:700;font-family:inherit;color:#334155;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;}
+.taa-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;}
+.taa-item{display:flex;gap:14px;text-align:left;background:#fff;border:1.5px solid #e2e8f0;border-radius:14px;padding:14px;cursor:pointer;font-family:inherit;color:#1e293b;width:100%;}
+.taa-item:hover{border-color:#93c5fd;}
+.taa-item img{width:78px;height:104px;object-fit:cover;border-radius:9px;background:#f1f5f9;flex-shrink:0;}
+.taa-item b{font-size:16px;}
+.taa-item div div{font-size:13px;color:#475569;margin-top:3px;line-height:1.45;overflow-wrap:anywhere;}
+.taa-st{display:inline-block;font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;margin-left:6px;}
+#taa-modal .modal{max-width:680px;max-height:90vh;overflow-y:auto;padding:24px;}
+.taa-head{display:flex;gap:18px;margin-bottom:18px;}
+.taa-head img{width:135px;height:180px;object-fit:cover;border-radius:10px;background:#f1f5f9;flex-shrink:0;}
+.taa-dl{display:grid;grid-template-columns:104px 1fr;font-size:14px;margin-bottom:16px;}
+.taa-dl dt,.taa-dl dd{padding:9px 0;border-top:1px solid #eef2f6;line-height:1.6;}
+.taa-dl dt{font-weight:700;color:#64748b;}
+.taa-dl dd{white-space:pre-wrap;overflow-wrap:anywhere;}
+#taa-status,#taa-memo{width:100%;min-height:46px;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:9px;font-size:16px;font-family:inherit;}
+@media(max-width:768px){.taa-list{grid-template-columns:1fr;}.taa-head img{width:99px;height:132px;}.taa-dl{grid-template-columns:84px 1fr;}#taa-modal .modal{width:94%;padding:18px;}}
+</style>
+</head>
+<body>
+<form class="card login" id="login" hidden>
+  <h1>지원서 보기</h1>
+  <label for="pw">선생님 비밀번호 (홈페이지와 같아요)</label>
+  <input type="password" id="pw" autocomplete="current-password">
+  <button type="submit">들어가기</button>
+  <div class="err" id="err" role="alert"></div>
+</form>
+<div class="wrap" id="main" hidden>
+  <div class="head"><h1>조교 지원서</h1><button type="button" class="out" onclick="if(confirm('로그아웃할까요? 이 기기의 홈페이지에서도 로그아웃됩니다.'))firebase.auth().signOut()">로그아웃</button></div>
+      <div class="taa-bar">
+        <button type="button" onclick="taaCopyLink()" id="taa-copy" style="background:#2563eb;border-color:#2563eb;color:#fff;">🔗 지원 링크 복사</button>
+        <a href="./" target="_blank" rel="noopener">지원 화면 보기</a>
+        <select id="taa-f-status" onchange="taaRender()" aria-label="상태로 보기"><option value="">전체 상태</option></select>
+        <select id="taa-f-day" onchange="taaRender()" aria-label="가능 요일로 보기"><option value="">전체 요일</option><option value="월">월요일 가능</option><option value="화">화요일 가능</option><option value="수">수요일 가능</option><option value="목">목요일 가능</option><option value="금">금요일 가능</option><option value="토">토요일 가능</option><option value="일">일요일 가능</option></select>
+        <button type="button" id="taa-old" onclick="taaDeleteOld()" style="display:none;color:#dc2626;border-color:#fecaca;"></button>
+      </div>
+      <div id="taa-list"></div>
+    <div class="modal-bg" id="taa-modal" onclick="if(event.target===this)taaClose()"><div class="modal" id="taa-detail"></div></div>
+
+</div>
+<script>
+firebase.initializeApp({ apiKey:'AIzaSyCJR-nKFY9qNxMma-dj_7x3FB1BwEDzkRY', authDomain:'mkmath-54f5d.firebaseapp.com', projectId:'mkmath-54f5d', appId:'1:238083527582:web:bdcc88f52ccaae85563c8f' });
+var db = firebase.firestore().collection('ta_applications');
+var TEACHER = 'mingwan0309@mkmath.local';
+// 화면을 가리는 건 편의일 뿐이고, 실제로 막는 것은 Firebase 규칙(ta_applications는 선생님만 읽기)임
+firebase.auth().onAuthStateChanged(function(u){
+  var ok = !!u && u.email === TEACHER;
+  document.getElementById('login').hidden = ok; document.getElementById('main').hidden = !ok;
+  if (ok) loadTaApply(); else { taaList = []; taaClose(); document.getElementById('taa-list').textContent = ''; }
+});
+document.getElementById('login').onsubmit = function(e){
+  e.preventDefault();
+  var pw = document.getElementById('pw').value, err = document.getElementById('err');
+  if (!pw) { err.textContent = '비밀번호를 적어주세요.'; return; }
+  while (pw.length < 6) pw += '0'; // 홈페이지 로그인과 같은 규칙
+  err.textContent = '확인하는 중...';
+  firebase.auth().signInWithEmailAndPassword(TEACHER, pw).then(function(){ err.textContent = ''; document.getElementById('pw').value = ''; }, function(x){
+    err.textContent = x.code === 'auth/network-request-failed' ? '인터넷 연결을 확인해주세요.' : x.code === 'auth/too-many-requests' ? '여러 번 틀려서 잠시 막혔어요. 조금 뒤 다시 해주세요.' : '비밀번호가 맞지 않아요.';
+  });
+};
+// 홈페이지 쪽에서 규칙을 새로 게시하면서 지원서 부분을 빠뜨리면 여기로 옴
+var RULE = "    // 조교 지원서 (2026-12-28, v18) — 로그인 없이 새로 내는 것만 가능. 읽기·수정·삭제는 선생님만(지원자끼리·학생·조교 모두 못 봄).\n    match /ta_applications/{id} {\n      function s(k, n) { return request.resource.data[k] is string && request.resource.data[k].size() <= n; }\n      function must(k, n) { return s(k, n) && request.resource.data[k].size() > 0; }\n      function keys() {\n        return ['status','createdAt','photo','name','age','phone','area','school','major','schoolState','highSchool',\n          'csatYear','csatMath','csatMathSel','csatKor','csatEng','csatTam1','csatTam2','gpaMath','gpaAll',\n          'startDate','period','days','timeNote','career','intro'];\n      }\n      allow read, update, delete: if isTeacher();\n      allow create: if request.resource.data.keys().hasOnly(keys()) && request.resource.data.keys().hasAll(keys())\n        && request.resource.data.status == 'new'\n        && must('createdAt', 20) && must('name', 30) && must('age', 3) && must('phone', 20)\n        && must('photo', 300000) && request.resource.data.photo[0:23] == 'data:image/jpeg;base64,'\n        && s('area', 60) && must('school', 60) && must('major', 60) && must('schoolState', 20) && s('highSchool', 60)\n        && s('csatYear', 20) && must('csatMath', 10) && s('csatMathSel', 20) && s('csatKor', 10) && s('csatEng', 10)\n        && s('csatTam1', 10) && s('csatTam2', 10) && must('gpaMath', 20) && s('gpaAll', 20)\n        && must('startDate', 10) && must('period', 20) && must('days', 200) && s('timeNote', 300)\n        && s('career', 2000) && s('intro', 2000);\n    }\n";
+var RULE_HELP = '<div class="card"><b>지원서 접수가 막혀 있어요</b><p>Firebase 규칙에서 지원서 부분이 빠졌어요. 다시 넣으면 바로 열립니다.</p><ol>'
+  +'<li>지원서 규칙을 복사하세요.<button type="button" class="big" onclick="copyRule(this)">지원서 규칙 복사</button></li>'
+  +'<li>Firebase를 여세요.<a class="big" href="https://console.firebase.google.com/project/mkmath-54f5d/firestore/databases/-default-/rules" target="_blank" rel="noopener">Firebase 열기</a></li>'
+  +'<li>빨간 글씨 <b>// 홈페이지 팝업</b>을 찾아 <b>바로 위 빈 줄</b>을 누르고 붙여넣으세요. 전체 선택은 하지 마세요.</li>'
+  +'<li>맨 위의 <b>게시</b>를 누르고, 1분 뒤 아래 버튼을 누르세요.<button type="button" class="big" onclick="loadTaApply()">다시 불러오기</button></li></ol></div>';
+function copyRule(b){ navigator.clipboard.writeText(RULE).then(function(){ b.textContent='✅ 복사했어요'; }, function(){ prompt('전부 복사하세요', RULE); }); }
+function hpApi(p){
+  var r;
+  if (p.action === 'getTaApplications') r = db.get({ source:'server' }).then(function(s){
+    var list = s.docs.map(function(d){ var x = d.data(); x._docId = d.id; return x; });
+    list.sort(function(a,b){ return String(b.createdAt).localeCompare(String(a.createdAt)); });
+    return { success:true, list:list };
+  });
+  else if (p.action === 'updateTaApplication') { var d = { status:p.status }; if (p.memo !== undefined) d.memo = p.memo; r = db.doc(p.id).update(d).then(function(){ return { success:true }; }); }
+  else r = db.doc(p.id).delete().then(function(){ return { success:true }; });
+  return r.catch(function(e){ console.error(e); return { success:false, code:e.code }; });
+}
+function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+var taaList=[], taaCur=null;
+var TAA_ST={ 'new':['새 지원서','#fee2e2','#b91c1c'], seen:['확인함','#e2e8f0','#334155'], interview:['면접','#dbeafe','#1d4ed8'], pass:['합격','#d1fae5','#047857'], fail:['불합격','#f1f5f9','#64748b'] };
+var TAA_KEEP_MONTHS=6; // 지원자에게 안내한 보관 기간(apply.html 동의 문구와 같게)
+function taaSt(k){ var s=TAA_ST[k]||TAA_ST.seen; return '<span class="taa-st" style="background:'+s[1]+';color:'+s[2]+';">'+s[0]+'</span>'; }
+function taaImg(a){ return '<img alt="" '+(/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(a.photo||'')?'src="'+a.photo+'"':'')+'>'; }
+function taaIsOld(a){ var d=new Date(); d.setMonth(d.getMonth()-TAA_KEEP_MONTHS); return String(a.createdAt||'').slice(0,10).replace(/\./g,'-')<d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function loadTaApply(){
+  var sel=document.getElementById('taa-f-status');
+  if(sel.options.length===1) Object.keys(TAA_ST).forEach(function(k){ sel.add(new Option(TAA_ST[k][0],k)); });
+  if(!taaList.length) document.getElementById('taa-list').textContent='불러오는 중...';
+  return hpApi({action:'getTaApplications'}).then(function(r){
+    if(!r||!r.success){ taaList=[]; if(r&&r.code==='permission-denied') document.getElementById('taa-list').innerHTML=RULE_HELP; else document.getElementById('taa-list').innerHTML='<div class="card">불러오지 못했어요. 인터넷 연결을 확인해주세요.<button type="button" class="big" onclick="loadTaApply()">다시 불러오기</button></div>'; return; }
+    taaList=r.list; taaRender();
+  });
+}
+function taaRender(){
+  var st=document.getElementById('taa-f-status').value, day=document.getElementById('taa-f-day').value;
+  var html=taaList.map(function(a,i){
+    if((st&&a.status!==st)||(day&&String(a.days||'').indexOf(day+' ')<0)) return '';
+    return '<button type="button" class="taa-item" onclick="taaOpen('+i+')">'+taaImg(a)+'<div><b>'+escHtml(a.name)+'</b> '+escHtml(a.age)+'세'+taaSt(a.status)
+      +'<div>'+escHtml(a.school)+' '+escHtml(a.major)+' · '+escHtml(a.schoolState)+'</div>'
+      +'<div>수능 수학 '+escHtml(a.csatMath)+' · 내신 수학 '+escHtml(a.gpaMath)+'</div>'
+      +'<div>'+escHtml(a.days)+'</div><div>'+escHtml(a.createdAt)+' 제출</div></div></button>';
+  }).join('');
+  document.getElementById('taa-list').innerHTML=html?'<div class="taa-list">'+html+'</div>':'<div class="card" style="color:#64748b;">'+(taaList.length?'조건에 맞는 지원서가 없어요.':'아직 받은 지원서가 없어요. 위의 "지원 링크 복사"를 눌러 지원자에게 보내주세요.')+'</div>';
+  var old=taaList.filter(taaIsOld).length, b=document.getElementById('taa-old');
+  b.style.display=old?'':'none'; b.textContent='보관 기간(6개월) 지난 지원서 '+old+'건 삭제';
+}
+function taaOpen(i){
+  var a=taaCur=taaList[i];
+  if(a.status==='new'){ hpApi({action:'updateTaApplication',id:a._docId,status:'seen'}).then(function(r){ if(r&&r.success&&a.status==='new'){ a.status='seen'; taaRender(); var s=document.getElementById('taa-status'); if(s&&taaCur===a&&s.value==='new') s.value='seen'; } }); }
+  var csat=[['국어',a.csatKor],['수학'+(a.csatMathSel?'('+a.csatMathSel+')':''),a.csatMath],['영어',a.csatEng],['탐구1',a.csatTam1],['탐구2',a.csatTam2]].filter(function(x){ return x[1]; }).map(function(x){ return x[0]+' '+x[1]; }).join(' / ');
+  var same=taaList.filter(function(x){ return x!==a&&String(x.phone).replace(/\D/g,'')===String(a.phone).replace(/\D/g,''); }).length;
+  var rows=[['학력',a.school+' '+a.major+'\n'+a.schoolState+(a.highSchool?'\n'+a.highSchool:'')],['수능',(a.csatYear?a.csatYear+'\n':'')+csat],['내신','수학 '+a.gpaMath+(a.gpaAll?' / 전체 '+a.gpaAll:'')],
+    ['근무 기간',a.startDate+'부터 · '+a.period],['요일·시간',String(a.days||'').split(', ').join('\n')+(a.timeNote?'\n'+a.timeNote:'')],['이력',a.career],['하고 싶은 말',a.intro]];
+  document.getElementById('taa-detail').innerHTML='<div class="taa-head">'+taaImg(a)+'<div><h3 style="margin-bottom:6px;font-size:21px;">'+escHtml(a.name)+' <span style="font-size:15px;font-weight:600;">'+escHtml(a.age)+'세</span></h3>'
+    +'<div style="font-size:15px;line-height:1.9;"><a href="tel:'+escHtml(String(a.phone||'').replace(/[^\d+]/g,''))+'" style="color:#2563eb;font-weight:700;">'+escHtml(a.phone)+'</a><br>'+escHtml(a.area)+'</div>'
+    +'<div style="font-size:13px;color:#64748b;margin-top:6px;">'+escHtml(a.createdAt)+' 제출'+(same?'<br>같은 번호로 낸 지원서가 '+same+'건 더 있어요':'')+'</div></div></div>'
+    +'<dl class="taa-dl">'+rows.filter(function(r){ return r[1]; }).map(function(r){ return '<dt>'+r[0]+'</dt><dd>'+escHtml(r[1])+'</dd>'; }).join('')+'</dl>'
+    +'<div class="fg"><label>상태</label><select id="taa-status">'+Object.keys(TAA_ST).map(function(k){ return '<option value="'+k+'"'+(k===a.status?' selected':'')+'>'+TAA_ST[k][0]+'</option>'; }).join('')+'</select></div>'
+    +'<div class="fg"><label>내 메모 (지원자에게 안 보임)</label><textarea id="taa-memo" rows="3">'+escHtml(a.memo)+'</textarea></div>'
+    +'<div class="modal-btns"><button class="btn-red" style="flex:0 0 72px;min-height:46px;" onclick="taaDelete()">삭제</button><button class="btn-cl" onclick="taaClose()">닫기</button><button class="btn-ok" onclick="taaSave()">저장</button></div>';
+  document.getElementById('taa-modal').classList.add('show');
+  document.getElementById('taa-detail').scrollTop=0;
+}
+function taaClose(){ document.getElementById('taa-modal').classList.remove('show'); taaCur=null; }
+function taaSave(){
+  var a=taaCur, st=document.getElementById('taa-status').value, memo=document.getElementById('taa-memo').value.trim();
+  hpApi({action:'updateTaApplication',id:a._docId,status:st,memo:memo}).then(function(r){
+    if(!r||!r.success){ alert('저장하지 못했어요. 다시 눌러주세요.'); return; }
+    a.status=st; a.memo=memo; taaClose(); taaRender();
+  });
+}
+function taaDelete(){
+  var a=taaCur;
+  if(!confirm(a.name+'님의 지원서를 삭제할까요? 되돌릴 수 없어요.')) return;
+  taaRemove([a]);
+}
+function taaDeleteOld(){
+  var old=taaList.filter(taaIsOld);
+  if(!confirm('6개월이 지난 지원서 '+old.length+'건을 삭제할까요? 되돌릴 수 없어요.\n\n'+old.map(function(a){ return a.name; }).join(', '))) return;
+  taaRemove(old);
+}
+function taaRemove(arr){
+  Promise.all(arr.map(function(a){ return hpApi({action:'deleteTaApplication',id:a._docId}); })).then(function(rs){
+    var bad=rs.filter(function(r){ return !r||!r.success; }).length;
+    if(bad) alert(bad+'건을 삭제하지 못했어요.');
+    taaClose(); loadTaApply();
+  });
+}
+function taaCopyLink(){
+  var url=new URL('./',location.href).href, b=document.getElementById('taa-copy');
+  navigator.clipboard.writeText(url).then(function(){ b.textContent='✅ 복사했어요'; setTimeout(function(){ b.textContent='🔗 지원 링크 복사'; },1500); }, function(){ prompt('이 주소를 복사하세요',url); });
+}
+
+</script>
+</body>
+</html>
