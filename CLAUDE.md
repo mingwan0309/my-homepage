@@ -201,6 +201,7 @@
 - **기록이 누적성적표에서 계속 보이게 하려고, 차시 문서를 실제로 지우지 않고 `sessions.{id}.deleted = true`(+`deletedAt`) 표시만 남김.** 예전엔 문서를 지워서 `getMyScoreHistory`가 차시 이름·날짜를 못 찾아 그 점수가 아예 빠지거나 "-"로 떴음 — 이제 차시 이름·날짜·반까지 그대로 보임.
 - 그래서 **"차시 목록"을 만드는 조회는 전부 `liveSessions()`(firebase-api.js)로 걸러야 함** — 안 거르면 지운 차시가 화면·자동알림에 계속 나타남. 적용된 곳: `getSessions`/`getAttendanceHistory`/`getMyOpenExams`/`recomputeClassHwLeaderboard`/`getSignalBoard`/`recordClinicTestScoreToRecentExam`, 그리고 Code.gs의 `buildTodayUncheckedBlocks`/`sendAbsentVideoNotices`/`sendWeeklySummary`/`sendProofOverdueNotices`(`s.deleted !== true`). **sessions를 목록으로 읽는 코드를 새로 만들면 반드시 이 필터를 넣을 것.** 반대로 `doc(id).get()`으로 하나씩 읽어 이름을 붙이는 이력 화면(누적성적표, 학생 상세 성적 이력)은 **일부러 안 걸러서** 지운 차시의 기록도 이름과 함께 보이게 함.
 - `api.getSession`은 `deleted`면 `success:false`를 돌려줘서 옛 주소로 들어와도 안 열림. session.html에서 지금 보고 있는 차시를 지우면 남은 최신 차시로, 없으면 class.html로 이동함.
+- **새 차시 번호는 지운 차시를 빼고 매김 (2027-01-01, 사용자: "다 지우고 새로 만든건데 왜 16차시부터시작하지?").** `api.addSession`이 `liveSessions()`로 거른 뒤 가장 큰 번호+1 → 다 지우면 1차시부터. 그래서 **지운 1차시와 새 1차시가 같이 있을 수 있으므로 이력 화면 정렬은 번호가 아니라 날짜 먼저**(`bySessionDate`). firebase-api v85.
 - 조교에게는 🗑이 안 보임(이름 수정 ✏️는 조교도 가능).
 - firebase-api v56.
 

@@ -279,6 +279,11 @@ function docsToArr(snap){
 // 차시 삭제는 문서를 실제로 지우지 않고 deleted:true 표시만 남김(= 그 차시의 성적/출결 기록이
 // 누적성적표·학생 상세 이력에서 차시 이름·날짜와 함께 계속 보이게 하려고). 그래서 "차시 목록"을
 // 만드는 조회는 전부 이 함수로 걸러야 함 — 안 거르면 지운 차시가 화면·자동알림에 계속 등장함.
+// 이력 화면 정렬(오래된 차시가 먼저). 지운 차시와 새 차시의 번호가 겹칠 수 있어서 번호가 아니라 날짜로 먼저 비교
+function bySessionDate(a, b){
+  var x = String(a.date||''), y = String(b.date||'');
+  return x !== y ? (x < y ? -1 : 1) : (Number(a.sessionNum)||0) - (Number(b.sessionNum)||0);
+}
 function liveSessions(arr){
   return arr.filter(function(s){ return s && s.deleted !== true; });
 }
@@ -1030,7 +1035,8 @@ api.updateSession = function(db, p){
 api.addSession = function(db, p){
   return db.collection('sessions').where('classId','==',String(p.classId)).get().then(function(snap){
     var maxNum = 0;
-    snap.forEach(function(doc){ var n = Number(doc.data().sessionNum); if (n > maxNum) maxNum = n; });
+    // 지운 차시는 기록만 남아 있는 것이라 세지 않음 — 다 지우고 새로 만들면 1차시부터 시작(2027-01-01)
+    liveSessions(docsToArr(snap)).forEach(function(r){ var n = Number(r.sessionNum); if (n > maxNum) maxNum = n; });
     var id = genId('ses');
     var sessionNum = maxNum + 1;
     return db.collection('sessions').doc(id).set({
@@ -1153,7 +1159,7 @@ api.getMyScoreHistory = function(db, p){
         });
       });
       Object.keys(examsByType).forEach(function(t){
-        examsByType[t].sort(function(a,b){ return a.sessionNum-b.sessionNum; });
+        examsByType[t].sort(bySessionDate);
       });
 
       // 과제: 차시별로 묶어서(그 차시에 낸 과제들 + 각각의 이행 상태) 최근 차시부터
@@ -1168,7 +1174,7 @@ api.getMyScoreHistory = function(db, p){
         hwSessMap[sid].items.push({ name:hw.name||'과제', pass:r.pass||'' });
       });
       var hwBySession = Object.keys(hwSessMap).map(function(k){ return hwSessMap[k]; })
-        .sort(function(a,b){ return b.sessionNum-a.sessionNum; });
+        .sort(function(a,b){ return bySessionDate(b,a); });
 
       return { examsByType: examsByType, hwBySession: hwBySession };
     });
@@ -2196,11 +2202,11 @@ api.getStudentHwIssues = function(db, p){
         return {
           hwName: hw.name||'(삭제된 과제)',
           sessLabel: ses.label || (ses.sessionNum?ses.sessionNum+'차시':''),
-          sessionNum: ses.sessionNum||0,
+          sessionNum: ses.sessionNum||0, date: ses.date||'',
           passLabel: PASS_LABEL[r.pass]||r.pass||''
         };
       });
-      items.sort(function(a,b){ return (Number(b.sessionNum)||0)-(Number(a.sessionNum)||0); });
+      items.sort(function(a,b){ return bySessionDate(b,a); });
       return { items: items };
     });
   });
@@ -3688,14 +3694,14 @@ api.getStudentFullHistory = function(db, p){
         }).sort(function(a,b){ return (a.date||'')<(b.date||'')?1:-1; });
         var scores = scoreRows.map(function(r){
           var exam=examMap[r.examId]||{}, ses=sesMap[r.sessionId]||{}, cls=clsMap[String(ses.classId||'')]||{};
-          return { examName:exam.name||'(삭제된 시험)', className:cls.name||'', sessionNum:ses.sessionNum||0, sessLabel:ses.label||'', score:r.score||'', pass:r.pass||'', feedback:r.feedback||'' };
-        }).sort(function(a,b){ return (Number(a.sessionNum)||0)<(Number(b.sessionNum)||0)?1:-1; });
+          return { examName:exam.name||'(삭제된 시험)', className:cls.name||'', sessionNum:ses.sessionNum||0, date:ses.date||'', sessLabel:ses.label||'', score:r.score||'', pass:r.pass||'', feedback:r.feedback||'' };
+        }).sort(function(a,b){ return bySessionDate(b,a); });
         // 이력 화면이라 삭제된 과제라도 걸러내지 않고 그대로 보여줌(이름만 "(삭제된 과제)") — 지금 처리할 것만
         // 보여주는 숙제관리 목록(getIncompleteHomeworks)과는 성격이 달라 필터링하지 않는다.
         var homework = hwRows.map(function(r){
           var hw=hwMap[r.hwId]||{}, ses=sesMap[r.sessionId]||{}, cls=clsMap[String(ses.classId||'')]||{};
-          return { hwName:hw.name||'(삭제된 과제)', className:cls.name||'', sessionNum:ses.sessionNum||0, sessLabel:ses.label||(ses.sessionNum?ses.sessionNum+'차시':''), pass:r.pass||'', feedback:r.feedback||'' };
-        }).sort(function(a,b){ return (Number(a.sessionNum)||0)<(Number(b.sessionNum)||0)?1:-1; });
+          return { hwName:hw.name||'(삭제된 과제)', className:cls.name||'', sessionNum:ses.sessionNum||0, date:ses.date||'', sessLabel:ses.label||(ses.sessionNum?ses.sessionNum+'차시':''), pass:r.pass||'', feedback:r.feedback||'' };
+        }).sort(function(a,b){ return bySessionDate(b,a); });
         return { attendance:attendance, clinicHistory:clinicHistory, qna:qna, scores:scores, homework:homework };
       });
     });
