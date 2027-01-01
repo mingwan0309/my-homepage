@@ -279,6 +279,12 @@ function docsToArr(snap){
 // 차시 삭제는 문서를 실제로 지우지 않고 deleted:true 표시만 남김(= 그 차시의 성적/출결 기록이
 // 누적성적표·학생 상세 이력에서 차시 이름·날짜와 함께 계속 보이게 하려고). 그래서 "차시 목록"을
 // 만드는 조회는 전부 이 함수로 걸러야 함 — 안 거르면 지운 차시가 화면·자동알림에 계속 등장함.
+// 지운 차시의 기록도 함께 나오는 이력 화면용 정렬 — 차시를 지우고 1차시부터 다시 만들면 번호가 겹치므로 날짜를 먼저 봄
+function cmpSess(a, b){
+  var x = String(a.date||a.sessionDate||''), y = String(b.date||b.sessionDate||'');
+  return x !== y ? (x < y ? -1 : 1) : (Number(a.sessionNum)||0) - (Number(b.sessionNum)||0);
+}
+window.mkCmpSess = cmpSess;
 function liveSessions(arr){
   return arr.filter(function(s){ return s && s.deleted !== true; });
 }
@@ -1022,7 +1028,19 @@ api.getSessions = function(db, p){
 };
 
 // 차시 목록/드롭다운에 보여줄 이름만 따로 지정(선택) — {N}차시라는 실제 데이터/문자 발송 등에는 영향 없음, 순수 표시용
+// 단, "3차시"처럼 숫자+차시로만 쓰면 이름이 아니라 진짜 차시 번호를 바꿈(다음 차시가 그 번호에 이어지게)
 api.updateSession = function(db, p){
+  var m = /^(\d{1,4})\s*차시$/.exec(String(p.label||'').trim()), ref = db.collection('sessions').doc(String(p.id));
+  if (m && Number(m[1]) > 0) {
+    var num = Number(m[1]);
+    return ref.get().then(function(d){
+      if (!d.exists) return { success:false };
+      return db.collection('sessions').where('classId','==',String(d.data().classId)).get().then(function(snap){
+        if (liveSessions(docsToArr(snap)).some(function(s){ return s._docId !== ref.id && Number(s.sessionNum) === num; })) return { success:false, msg:num+'차시가 이미 있어요.' };
+        return ref.update({ sessionNum:num, label:'' }).then(function(){ return { success:true, sessionNum:num, label:'' }; });
+      });
+    });
+  }
   return db.collection('sessions').doc(String(p.id)).update({ label: p.label||'' })
     .then(function(){ return { success:true }; }, function(){ return { success:false }; });
 };
@@ -1030,7 +1048,8 @@ api.updateSession = function(db, p){
 api.addSession = function(db, p){
   return db.collection('sessions').where('classId','==',String(p.classId)).get().then(function(snap){
     var maxNum = 0;
-    snap.forEach(function(doc){ var n = Number(doc.data().sessionNum); if (n > maxNum) maxNum = n; });
+    // 지운 차시(deleted 표시만 남은 것)는 번호 계산에서 빼야 함 — 안 빼면 다 지우고 새로 만들어도 32차시부터 시작함(2027-01-01)
+    liveSessions(docsToArr(snap)).forEach(function(s){ var n = Number(s.sessionNum); if (n > maxNum) maxNum = n; });
     var id = genId('ses');
     var sessionNum = maxNum + 1;
     return db.collection('sessions').doc(id).set({
@@ -1153,7 +1172,7 @@ api.getMyScoreHistory = function(db, p){
         });
       });
       Object.keys(examsByType).forEach(function(t){
-        examsByType[t].sort(function(a,b){ return a.sessionNum-b.sessionNum; });
+        examsByType[t].sort(cmpSess);
       });
 
       // 과제: 차시별로 묶어서(그 차시에 낸 과제들 + 각각의 이행 상태) 최근 차시부터
@@ -1168,7 +1187,7 @@ api.getMyScoreHistory = function(db, p){
         hwSessMap[sid].items.push({ name:hw.name||'과제', pass:r.pass||'' });
       });
       var hwBySession = Object.keys(hwSessMap).map(function(k){ return hwSessMap[k]; })
-        .sort(function(a,b){ return b.sessionNum-a.sessionNum; });
+        .sort(function(a,b){ return cmpSess(b,a); });
 
       return { examsByType: examsByType, hwBySession: hwBySession };
     });
@@ -2196,11 +2215,11 @@ api.getStudentHwIssues = function(db, p){
         return {
           hwName: hw.name||'(삭제된 과제)',
           sessLabel: ses.label || (ses.sessionNum?ses.sessionNum+'차시':''),
-          sessionNum: ses.sessionNum||0,
+          sessionNum: ses.sessionNum||0, date: ses.date||'',
           passLabel: PASS_LABEL[r.pass]||r.pass||''
         };
       });
-      items.sort(function(a,b){ return (Number(b.sessionNum)||0)-(Number(a.sessionNum)||0); });
+      items.sort(function(a,b){ return cmpSess(b,a); });
       return { items: items };
     });
   });
@@ -3660,14 +3679,14 @@ api.getStudentFullHistory = function(db, p){
         }).sort(function(a,b){ return (a.date||'')<(b.date||'')?1:-1; });
         var scores = scoreRows.map(function(r){
           var exam=examMap[r.examId]||{}, ses=sesMap[r.sessionId]||{}, cls=clsMap[String(ses.classId||'')]||{};
-          return { examName:exam.name||'(삭제된 시험)', className:cls.name||'', sessionNum:ses.sessionNum||0, sessLabel:ses.label||'', score:r.score||'', pass:r.pass||'', feedback:r.feedback||'' };
-        }).sort(function(a,b){ return (Number(a.sessionNum)||0)<(Number(b.sessionNum)||0)?1:-1; });
+          return { examName:exam.name||'(삭제된 시험)', className:cls.name||'', date:ses.date||'', sessionNum:ses.sessionNum||0, sessLabel:ses.label||'', score:r.score||'', pass:r.pass||'', feedback:r.feedback||'' };
+        }).sort(function(a,b){ return cmpSess(b,a); });
         // 이력 화면이라 삭제된 과제라도 걸러내지 않고 그대로 보여줌(이름만 "(삭제된 과제)") — 지금 처리할 것만
         // 보여주는 숙제관리 목록(getIncompleteHomeworks)과는 성격이 달라 필터링하지 않는다.
         var homework = hwRows.map(function(r){
           var hw=hwMap[r.hwId]||{}, ses=sesMap[r.sessionId]||{}, cls=clsMap[String(ses.classId||'')]||{};
-          return { hwName:hw.name||'(삭제된 과제)', className:cls.name||'', sessionNum:ses.sessionNum||0, sessLabel:ses.label||(ses.sessionNum?ses.sessionNum+'차시':''), pass:r.pass||'', feedback:r.feedback||'' };
-        }).sort(function(a,b){ return (Number(a.sessionNum)||0)<(Number(b.sessionNum)||0)?1:-1; });
+          return { hwName:hw.name||'(삭제된 과제)', className:cls.name||'', date:ses.date||'', sessionNum:ses.sessionNum||0, sessLabel:ses.label||(ses.sessionNum?ses.sessionNum+'차시':''), pass:r.pass||'', feedback:r.feedback||'' };
+        }).sort(function(a,b){ return cmpSess(b,a); });
         return { attendance:attendance, clinicHistory:clinicHistory, qna:qna, scores:scores, homework:homework };
       });
     });

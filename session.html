@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>차시 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=83"></script>
+<script src="firebase-api.js?v=84"></script>
 <script src="wrong-sheet.js?v=3"></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
@@ -4471,11 +4471,14 @@ function renderSessionDD(){
 }
 async function renameSessionDD(id, sessionNum){
   var cur=classSessions.find(function(s){return s.id===id;});
-  var name=prompt('이 차시를 목록에서 어떻게 표시할까요? (비워두면 "'+sessionNum+'차시"로 표시됩니다)', cur?cur.label:'');
+  var name=prompt('이 차시를 목록에서 어떻게 표시할까요? \n"1차시"처럼 쓰면 차시 번호가 바뀌고, 다음 차시는 그 번호에 이어져요. (비워두면 "'+sessionNum+'차시")', (cur&&cur.label)||(sessionNum+'차시'));
   if(name===null) return;
-  await fetch(SU+'?action=updateSession&id='+encodeURIComponent(id)+'&label='+encodeURIComponent(name.trim()));
-  if(cur) cur.label=name.trim();
-  if(id===sessionId){ sessionInfo.label=name.trim(); document.getElementById('header-session-btn').textContent=sessLabel(sessionInfo)+' ▾'; }
+  name=name.trim();
+  var r=await fetch(SU+'?action=updateSession&id='+encodeURIComponent(id)+'&label='+encodeURIComponent(name)).then(function(r){return r.json();});
+  if(!r||!r.success){ alert((r&&r.msg)||'이름 변경에 실패했어요. 다시 시도해주세요.'); return; }
+  if(r.sessionNum) name='';
+  if(cur){ cur.label=name; if(r.sessionNum) cur.sessionNum=r.sessionNum; classSessions.sort(function(a,b){return b.sessionNum-a.sessionNum;}); }
+  if(id===sessionId){ sessionInfo.label=name; if(r.sessionNum) sessionInfo.sessionNum=r.sessionNum; document.getElementById('header-session-btn').textContent=sessLabel(sessionInfo)+' ▾'; }
   renderSessionDD();
 }
 async function deleteThisSession(id, num){

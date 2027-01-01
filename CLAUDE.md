@@ -202,6 +202,7 @@
 - 그래서 **"차시 목록"을 만드는 조회는 전부 `liveSessions()`(firebase-api.js)로 걸러야 함** — 안 거르면 지운 차시가 화면·자동알림에 계속 나타남. 적용된 곳: `getSessions`/`getAttendanceHistory`/`getMyOpenExams`/`recomputeClassHwLeaderboard`/`getSignalBoard`/`recordClinicTestScoreToRecentExam`, 그리고 Code.gs의 `buildTodayUncheckedBlocks`/`sendAbsentVideoNotices`/`sendWeeklySummary`/`sendProofOverdueNotices`(`s.deleted !== true`). **sessions를 목록으로 읽는 코드를 새로 만들면 반드시 이 필터를 넣을 것.** 반대로 `doc(id).get()`으로 하나씩 읽어 이름을 붙이는 이력 화면(누적성적표, 학생 상세 성적 이력)은 **일부러 안 걸러서** 지운 차시의 기록도 이름과 함께 보이게 함.
 - `api.getSession`은 `deleted`면 `success:false`를 돌려줘서 옛 주소로 들어와도 안 열림. session.html에서 지금 보고 있는 차시를 지우면 남은 최신 차시로, 없으면 class.html로 이동함.
 - 조교에게는 🗑이 안 보임(이름 수정 ✏️는 조교도 가능).
+- **차시 번호는 살아 있는 차시만 세서 매김 (2027-01-01, 사용자: "다 지우고 새로 한 건데 왜 32차시야!").** `api.addSession`이 숨긴 차시까지 세던 버그 → `liveSessions()`로 거름. **되돌리지 말 것.** 이미 잘못 붙은 번호는 ✏️에 "1차시"처럼 쓰면 진짜 번호(`sessionNum`)가 바뀜(같은 번호가 있으면 막음, 그 외 글자는 예전처럼 표시 이름만). 지운 차시와 번호가 겹칠 수 있으므로 **이력 화면 정렬은 번호가 아니라 `cmpSess`/`mkCmpSess`(날짜 먼저)** 를 쓸 것. firebase-api v84.
 - firebase-api v56.
 
 ## 성적/시험 관리 (session.html, 하드 룰)

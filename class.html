@@ -7,7 +7,7 @@
 <script>['gesturestart','gesturechange','gestureend'].forEach(function(ev){document.addEventListener(ev,function(e){e.preventDefault();},{passive:false});});</script>
 <title>반 정보 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=83"></script>
+<script src="firebase-api.js?v=84"></script>
 <script src="chat-widget.js?v=3" defer></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
@@ -849,13 +849,14 @@ function renderSessions(){
 async function renameSessionChip(id){
   var s=sessions.find(function(x){return x.id===id;});
   if(!s)return;
-  var name=prompt('차시 이름을 입력하세요.\n(비워두면 "'+s.sessionNum+'차시"로 돌아갑니다)', s.label||'');
+  var name=prompt('차시 이름을 입력하세요.\n"1차시"처럼 쓰면 차시 번호가 바뀌고, 다음 차시는 그 번호에 이어져요.\n(비워두면 "'+s.sessionNum+'차시")', s.label||(s.sessionNum+'차시'));
   if(name===null)return;
   name=name.trim();
   try{
     var r=await fetch(SU+'?action=updateSession&id='+encodeURIComponent(id)+'&label='+encodeURIComponent(name)).then(function(r){return r.json();});
-    if(!r||!r.success){alert('이름 변경에 실패했어요. 다시 시도해주세요.');return;}
-    s.label=name;
+    if(!r||!r.success){alert((r&&r.msg)||'이름 변경에 실패했어요. 다시 시도해주세요.');return;}
+    s.label=r.sessionNum?'':name;
+    if(r.sessionNum){ s.sessionNum=r.sessionNum; sessions.sort(function(a,b){return b.sessionNum-a.sessionNum;}); }
     renderSessions();
   }catch(e){alert('오류가 발생했습니다.');}
 }

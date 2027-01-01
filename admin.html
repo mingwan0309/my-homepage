@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=83"></script>
+<script src="firebase-api.js?v=84"></script>
 <script src="wrong-sheet.js?v=3"></script>
 <script src="weekly-sheet.js?v=1"></script>
 <script src="mathterm-game.js?v=2"></script>
@@ -4617,10 +4617,10 @@ function renderHwManageList(){
     var sessGroups={}, sessOrder=[];
     items.forEach(function(h){
       var skey=String(h.sessionId||h.sessionNum||'');
-      if(!sessGroups[skey]){ sessGroups[skey]={label:(h.sessLabel||(h.sessionNum?h.sessionNum+'차시':'차시 없음')), num:Number(h.sessionNum)||0, items:[]}; sessOrder.push(skey); }
+      if(!sessGroups[skey]){ sessGroups[skey]={label:(h.sessLabel||(h.sessionNum?h.sessionNum+'차시':'차시 없음')), num:Number(h.sessionNum)||0, date:h.sessionDate||'', items:[]}; sessOrder.push(skey); }
       sessGroups[skey].items.push(h);
     });
-    sessOrder.sort(function(a,b){ return sessGroups[b].num-sessGroups[a].num; }); // 최근 차시가 위로
+    sessOrder.sort(function(a,b){ var x=sessGroups[a],y=sessGroups[b]; return mkCmpSess({date:y.date,sessionNum:y.num},{date:x.date,sessionNum:x.num}); }); // 최근 차시가 위로
     var cardsHtml=sessOrder.map(function(skey){
       var sg=sessGroups[skey];
       var sessKey=cls+'__'+skey;
@@ -5172,8 +5172,7 @@ function renderTestManageList(){
       sessGroups[key].push(t);
     });
     sessOrder.sort(function(a,b){
-      var na=Number(sessGroups[a][0].sessionNum)||0, nb=Number(sessGroups[b][0].sessionNum)||0;
-      return na-nb;
+      return mkCmpSess(sessGroups[a][0], sessGroups[b][0]);
     });
     var sessHtml=sessOrder.map(function(key){
       var sItems=sessGroups[key];
