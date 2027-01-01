@@ -620,9 +620,25 @@ function cleanProps() {
   old.forEach(function(k){ props.deleteProperty(k); });
   Logger.log('지난 발송 기록 ' + old.length + '개를 지웠어요. 남은 속성: ' + props.getKeys().length + '개');
 }
+// 솔라피 키는 코드에 적지 않고 스크립트 속성(SOLAPI_API_KEY / SOLAPI_API_SECRET)에서만 읽음 — 저장소가 공개라 코드에 적으면 남이 가져다 씀.
+function solapiAuth_() {
+  var props = PropertiesService.getScriptProperties();
+  var key = String(props.getProperty('SOLAPI_API_KEY') || '').trim(), secret = String(props.getProperty('SOLAPI_API_SECRET') || '').trim();
+  if (!key || !secret) return '';
+  var date = new Date().toISOString(), salt = Utilities.getUuid();
+  var signature = Utilities.computeHmacSha256Signature(date + salt, secret).map(function(b){ return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+  return 'HMAC-SHA256 apiKey=' + key + ', date=' + date + ', salt=' + salt + ', signature=' + signature;
+}
+// 편집기에서 직접 실행 — 알림톡을 보내지 않고 잔액만 물어봐서 새 키가 맞는지 확인(무료). 키는 로그에 안 남김.
+function checkSolapiKey() {
+  var auth = solapiAuth_();
+  if (!auth) { Logger.log('❌ 스크립트 속성에 SOLAPI_API_KEY 또는 SOLAPI_API_SECRET이 없어요. 이름을 똑같이 적었는지 확인해주세요.'); return; }
+  var res = UrlFetchApp.fetch('https://api.solapi.com/cash/v1/balance', { headers: { 'Authorization': auth }, muteHttpExceptions: true });
+  var body = {}; try { body = JSON.parse(res.getContentText()); } catch (e) {}
+  if (res.getResponseCode() === 200) Logger.log('✅ 새 키가 잘 돼요. 남은 잔액: ' + body.balance + '원, 포인트: ' + body.point);
+  else Logger.log('❌ 솔라피가 키를 거부했어요: ' + (body.errorMessage || body.message || 'HTTP ' + res.getResponseCode()));
+}
 function sendAlimtalkMessages(rawMessages) {
-  var SOLAPI_API_KEY    = 'NCSEJXE3QUXKS9BN';
-  var SOLAPI_API_SECRET = 'BSRANAXM4UFOYGSD1OX9VOTE5FORTCOL';
   var FROM        = '01062519244';
   var PF_ID       = 'KA01PF2607190425102129N0TXUNtwry';
   var TEMPLATE_ID = 'KA01TP2607190503373353cDTp0aqGdv';
@@ -657,11 +673,8 @@ function sendAlimtalkMessages(rawMessages) {
 
   if (!messages.length) return { success: false, msg: '유효한 발송 대상이 없습니다.' };
 
-  var date  = new Date().toISOString();
-  var salt  = Utilities.getUuid();
-  var sigBytes = Utilities.computeHmacSha256Signature(date + salt, SOLAPI_API_SECRET);
-  var signature = sigBytes.map(function(b){ return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
-  var authHeader = 'HMAC-SHA256 apiKey=' + SOLAPI_API_KEY + ', date=' + date + ', salt=' + salt + ', signature=' + signature;
+  var authHeader = solapiAuth_();
+  if (!authHeader) return { success: false, msg: '솔라피 키가 없어요. Apps Script 프로젝트 설정 → 스크립트 속성에 SOLAPI_API_KEY와 SOLAPI_API_SECRET을 넣어주세요.' };
 
   var response = UrlFetchApp.fetch('https://api.solapi.com/messages/v4/send-many/detail', {
     method: 'POST',
