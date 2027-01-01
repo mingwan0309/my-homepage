@@ -2699,6 +2699,7 @@ function aiReadAnswerKey(data) {
 // ── 틀린 문제 키 포인트 (2027-01-01) ── 학생 "틀린 문제 다시보기"에 붙는 🔑·⚠️ 글.
 // 유형 이름이 아니라 그 문제 그림과 해설 그림을 직접 보고 문제마다 씀. 누군가 틀린 문제만 한 번 만들어
 // 홈페이지가 exam_keys/{시험id}__O__0 에 저장하고 계속 씀(wrong-sheet.js fillKeyPoints). 한 번에 최대 3문제.
+var KEYPOINT_DAILY_LIMIT = 300; // 하루에 쓸 수 있는 최대 문제 수 — 누가 이 주소를 마구 호출해도 AI 요금이 계속 나가지 않게 하는 안전장치(빼지 말 것)
 var AI_KEYPOINT_SYSTEM = [
   '너는 한국 고등학교 수학 선생님이다. 문제마다 [문제 그림], [해설 그림], 정답이 주어진다.',
   '그 문제를 틀린 학생이 다시 풀 때 읽을 키 포인트를 쓴다. 유형에 대한 일반 설명이 아니라 바로 그 문제에만 맞는 말이어야 한다.',
@@ -2716,6 +2717,7 @@ function aiKeyPoints(data) {
   if (!items.length) return { success: false, msg: '문제가 비어 있어요.' };
   var parts = [], asked = {};
   function pic(url) {
+    if (String(url || '').length > 1500000) return null; // 저장된 문제 그림은 1MB를 넘을 수 없음
     var m = String(url || '').match(/^data:(image\/[a-z]+);base64,(.+)$/);
     return m ? { inline_data: { mime_type: m[1], data: m[2] } } : null;
   }
@@ -2726,6 +2728,14 @@ function aiKeyPoints(data) {
     parts.push({ text: '=== ' + q + '번 ===\n정답: ' + String(it.answer || '(해설 참고)').slice(0, 100) + '\n[문제 그림]' }, p, { text: '[' + q + '번 해설 그림]' }, s);
   });
   if (!parts.length) return { success: false, msg: '문제나 해설 그림이 없어요.' };
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { success: false, msg: '지금 사용이 몰려 있어요. 잠시 뒤 다시 눌러주세요.' };
+  try {
+    var props = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+    var used = String(props.getProperty('keyPointDailyCount') || '').split('|'), cnt = (used[0] === today ? (+used[1] || 0) : 0) + Object.keys(asked).length;
+    if (cnt > KEYPOINT_DAILY_LIMIT) return { success: false, msg: '오늘 쓸 수 있는 키 포인트 수(' + KEYPOINT_DAILY_LIMIT + '문제)를 다 썼어요. 내일 다시 눌러주세요.' };
+    props.setProperty('keyPointDailyCount', today + '|' + cnt);
+  } finally { lock.releaseLock(); }
   var models = aiGeminiModelCandidates(apiKey), lastErr = '';
   for (var i = 0; i < models.length; i++) {
     try {
