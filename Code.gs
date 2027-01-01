@@ -2117,6 +2117,30 @@ var AI_DRAFT_GEMINI_MODELS = ['gemini-3.1-pro-preview', 'gemini-3-pro-preview', 
 // 위 후보가 전부 404(모델 없음)로 실패할 때를 대비해, 키로 실제 쓸 수 있는 모델 목록을 Gemini에 물어봐서 뒤에 붙임.
 // (2026-09-23 추가 — 구글이 모델 이름을 바꾸면 위 목록이 통째로 404가 나서 모든 AI 기능이 멈추던 문제.
 //  결과는 6시간 캐시. generateContent를 지원하는 모델만, pro→flash 순으로 정렬해서 씀.)
+// ── AI 하루 한도 (2027-01-01) ── 이 주소와 토큰은 공개라, 누가 마구 불러도 AI 요금이 계속 나가지 않게 하는 안전장치(빼지 말 것).
+// AI를 부르는 기능을 새로 만들면 여기에 한 줄 넣고, AI를 부르기 "직전에" aiTake_로 먼저 셀 것.
+// 세는 값은 스크립트 속성 {이름}DailyCount 하나에 "날짜|개수"로 저장(속성이 날마다 늘지 않게).
+var AI_DAILY_LIMITS = {
+  draft:     [50,  '질문 풀이 초안'],
+  noteImage: [40,  '노트 사진'],
+  hwScript:  [40,  '풀이 영상 대본'],
+  answerKey: [60,  '정답 읽기'],
+  classify:  [60,  '유형 분류'],
+  keyPoint:  [300, '키 포인트']
+};
+// 쓸 수 있으면 빈 글자, 못 쓰면 이유를 돌려줌
+function aiTake_(name, n) {
+  var lim = AI_DAILY_LIMITS[name], lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return '지금 사용이 몰려 있어요. 잠시 뒤 다시 눌러주세요.';
+  try {
+    var props = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+    var used = String(props.getProperty(name + 'DailyCount') || '').split('|'), cnt = (used[0] === today ? (+used[1] || 0) : 0) + (n || 1);
+    if (cnt > lim[0]) return '오늘 쓸 수 있는 ' + lim[1] + ' 횟수(' + lim[0] + '번)를 다 썼어요. 내일 다시 해주세요.';
+    props.setProperty(name + 'DailyCount', today + '|' + cnt);
+    return '';
+  } finally { lock.releaseLock(); }
+}
+
 function aiGeminiListModels(apiKey) {
   var cache = CacheService.getScriptCache();
   var hit = cache.get('geminiModels');
@@ -2213,6 +2237,9 @@ function aiNoteImage(data) {
     }
     var prompt = AI_NOTE_IMAGE_PROMPT + draft;
     if (!problem) prompt = prompt.replace(/The attached image is a clipping[^\n]*?alter it\)\. /, 'There is no problem clipping; the handwriting starts at the top of the page. ');
+
+    var full = aiTake_('noteImage');
+    if (full) return { success: false, msg: full };
 
     // 모델·호출방식을 차례로 시도: (설정 모델 → flash 계열) × (새 Interactions API → 예전 generateContent)
     // 어느 조합이 되는지는 계정/지역/결제 상태에 따라 달라서, 전부 실패하면 각 시도의 실제 오류를 모아서 돌려줌(진단용)
@@ -2346,6 +2373,11 @@ function aiDraftAnswer(data) {
   if (!geminiKey && !claudeKey) {
     firestorePatchFields('qna_ai_drafts', qid, { questionId: qid, text: '', error: 'GEMINI_API_KEY(또는 ANTHROPIC_API_KEY)가 Apps Script 스크립트 속성에 없어서 초안을 만들지 못했어요.', createdAt: nowKst, model: '' });
     return { success: false, msg: 'no api key' };
+  }
+  var full = aiTake_('draft');
+  if (full) {
+    firestorePatchFields('qna_ai_drafts', qid, { questionId: qid, error: full, createdAt: nowKst }); // 이미 있는 초안 글은 안 지움
+    return { success: false, msg: full };
   }
   try {
     // 질문에 첨부된 사진들(드라이브)을 base64로 — Gemini/Claude 공통
@@ -2594,6 +2626,8 @@ function aiHwVideo(data) {
       + (images.length ? '\n(첨부된 사진 ' + images.length + '장이 문제 사진입니다.)' : '')
       + '\n\n[풀이 초안]\n' + String(data.draftText || '(없음 — 직접 푸세요)')
       + (data.note ? '\n\n[선생님 요청 — 반드시 반영]\n' + String(data.note).slice(0, 500) : '');
+    var full = aiTake_('hwScript'); // 대본도 AI 요금이 나가므로 아래 영상 한도와 별개로 먼저 셈
+    if (full) throw new Error(full);
     var script = hwAskScript(geminiKey, images, ask);
     var text = hwJoinText(script);
     if (text.length > HW_MAX_CHARS) throw new Error('대본이 너무 길게 나왔어요(' + text.length + '자). 다시 만들기를 눌러 주세요.');
@@ -2649,11 +2683,14 @@ function aiReadAnswerKey(data) {
   var mime = String(data.mimeType || 'image/jpeg');
   var b64  = String(data.fileData || '');
   if (!b64) return { success: false, msg: '파일이 비어 있어요.' };
+  if (b64.length > 12000000) return { success: false, msg: '파일이 너무 커요. 8MB보다 작은 파일로 올려주세요.' };
   // 이미지/PDF 모두 inline_data로 그대로 전달 가능
   var images = [{ mime: mime, data: b64 }];
   var hint = data.qcount ? ('이 시험은 ' + Number(data.qcount) + '문항이다. ') : '';
   var text = hint + '이 자료에 인쇄된 문항별 정답을 JSON 배열로만 출력해라.';
 
+  var full = aiTake_('answerKey');
+  if (full) return { success: false, msg: full };
   var models = aiGeminiModelCandidates(apiKey);
   var parts = images.map(function(im){ return { inline_data: { mime_type: im.mime, data: im.data } }; });
   parts.push({ text: text });
@@ -2712,7 +2749,6 @@ function aiReadAnswerKey(data) {
 // ── 틀린 문제 키 포인트 (2027-01-01) ── 학생 "틀린 문제 다시보기"에 붙는 🔑·⚠️ 글.
 // 유형 이름이 아니라 그 문제 그림과 해설 그림을 직접 보고 문제마다 씀. 누군가 틀린 문제만 한 번 만들어
 // 홈페이지가 exam_keys/{시험id}__O__0 에 저장하고 계속 씀(wrong-sheet.js fillKeyPoints). 한 번에 최대 3문제.
-var KEYPOINT_DAILY_LIMIT = 300; // 하루에 쓸 수 있는 최대 문제 수 — 누가 이 주소를 마구 호출해도 AI 요금이 계속 나가지 않게 하는 안전장치(빼지 말 것)
 var AI_KEYPOINT_SYSTEM = [
   '너는 한국 고등학교 수학 선생님이다. 문제마다 [문제 그림], [해설 그림], 정답이 주어진다.',
   '그 문제를 틀린 학생이 다시 풀 때 읽을 키 포인트를 쓴다. 유형에 대한 일반 설명이 아니라 바로 그 문제에만 맞는 말이어야 한다.',
@@ -2741,14 +2777,8 @@ function aiKeyPoints(data) {
     parts.push({ text: '=== ' + q + '번 ===\n정답: ' + String(it.answer || '(해설 참고)').slice(0, 100) + '\n[문제 그림]' }, p, { text: '[' + q + '번 해설 그림]' }, s);
   });
   if (!parts.length) return { success: false, msg: '문제나 해설 그림이 없어요.' };
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return { success: false, msg: '지금 사용이 몰려 있어요. 잠시 뒤 다시 눌러주세요.' };
-  try {
-    var props = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
-    var used = String(props.getProperty('keyPointDailyCount') || '').split('|'), cnt = (used[0] === today ? (+used[1] || 0) : 0) + Object.keys(asked).length;
-    if (cnt > KEYPOINT_DAILY_LIMIT) return { success: false, msg: '오늘 쓸 수 있는 키 포인트 수(' + KEYPOINT_DAILY_LIMIT + '문제)를 다 썼어요. 내일 다시 눌러주세요.' };
-    props.setProperty('keyPointDailyCount', today + '|' + cnt);
-  } finally { lock.releaseLock(); }
+  var full = aiTake_('keyPoint', Object.keys(asked).length);
+  if (full) return { success: false, msg: full };
   var models = aiGeminiModelCandidates(apiKey), lastErr = '';
   for (var i = 0; i < models.length; i++) {
     try {
@@ -2795,6 +2825,7 @@ function aiClassifyExam(data) {
   var mime = String(data.mimeType || 'image/jpeg');
   var b64  = String(data.fileData || '');
   if (!b64) return { success: false, msg: '파일이 비어 있어요.' };
+  if (b64.length > 12000000) return { success: false, msg: '파일이 너무 커요. 8MB보다 작은 파일로 올려주세요.' };
   var types = Array.isArray(data.types) ? data.types.map(function(t){ return String(t||'').trim(); }).filter(function(t){ return t; }) : [];
   var hint = data.qcount ? ('이 시험은 ' + Number(data.qcount) + '문항이다. ') : '';
   // 등록된 유형이 하나도 없어도 동작해야 함 — 실전 모의고사처럼 유형이 시험지에 안 적힌 경우
@@ -2804,6 +2835,8 @@ function aiClassifyExam(data) {
       : '아직 등록된 유형이 없다. 모두 새 이름을 지어라.\n\n')
     + '이 시험지의 문항별 유형을 JSON 배열로만 출력해라.';
 
+  var full = aiTake_('classify');
+  if (full) return { success: false, msg: full };
   var models = aiGeminiModelCandidates(apiKey);
   var parts = [{ inline_data: { mime_type: mime, data: b64 } }, { text: text }];
   var lastErr = '';
