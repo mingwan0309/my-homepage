@@ -12,6 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 LINKS, TYPES, SHEET = HERE / "링크.txt", HERE / "유형표.xlsx", HERE / "확인표.xlsx"
 SRC, OUT, CACHE = HERE / "원본", HERE / "결과", HERE / "받아쓰기"
+EXTRA = HERE / "유형표_보충.xlsx"   # 나중에 책으로 확인해 고친 단원만
 MODEL = "small"          # 더 정확하게: "medium" (대신 느림)
 MIN_PROBLEM_SEC = 40     # 이보다 짧은 간격으로는 문제를 나누지 않음
 VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".m4v"}
@@ -55,16 +56,25 @@ def to_sec(v):
 
 
 # ---------- 유형표 ----------
-def load_types():
+def read_types(path):
     from openpyxl import load_workbook
-    if not TYPES.exists():
-        raise Stop("유형표.xlsx 가 없어요.")
     rows = []
-    for r in load_workbook(TYPES, read_only=True).active.iter_rows(min_row=2, values_only=True):
+    for r in load_workbook(path, read_only=True).active.iter_rows(min_row=2, values_only=True):
         r = [str(c).strip() if c is not None else "" for c in (list(r) + [None] * 4)[:4]]
         if r[0] and r[1] and r[2]:
             keys = [k.strip() for k in r[3].split(",") if k.strip()]
             rows.append({"subject": r[0], "unit": r[1], "type": r[2], "keys": keys or [r[2]]})
+    return rows
+
+
+def load_types():
+    if not TYPES.exists():
+        raise Stop("유형표.xlsx 가 없어요.")
+    rows = read_types(TYPES)
+    if EXTRA.exists():          # 보충 파일에 있는 단원은 유형표.xlsx 대신 보충 파일 것을 쓴다
+        extra = read_types(EXTRA)
+        units = {(norm(r["subject"]), norm(r["unit"])) for r in extra}
+        rows = [r for r in rows if (norm(r["subject"]), norm(r["unit"])) not in units] + extra
     if not rows:
         raise Stop("유형표.xlsx 에 과목·단원·유형을 한 줄 이상 적어주세요.")
     return rows
