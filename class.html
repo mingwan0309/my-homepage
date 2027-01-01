@@ -7,7 +7,7 @@
 <script>['gesturestart','gesturechange','gestureend'].forEach(function(ev){document.addEventListener(ev,function(e){e.preventDefault();},{passive:false});});</script>
 <title>반 정보 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=83"></script>
+<script src="firebase-api.js?v=84"></script>
 <script src="chat-widget.js?v=3" defer></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
@@ -2627,7 +2627,7 @@ function closeAddSession(){document.getElementById('add-session-modal').classLis
 // 주간지 나가는 요일에 차시를 만들면 그 반 주간지 PDF가 바로 만들어짐(weekly-sheet.js). 도구 파일은 이때만 받음(학생 화면이 느려지지 않게)
 async function wkAfterSession(date){
   function js(u){ return new Promise(function(ok,no){ var s=document.createElement('script'); s.src=u; s.onload=ok; s.onerror=function(){ s.remove(); no(new Error('파일을 받지 못했어요')); }; document.head.appendChild(s); }); }
-  try{ if(!window.mkWS) await js('wrong-sheet.js?v=3'); if(!window.mkWeekly) await js('weekly-sheet.js?v=1'); await mkWeekly.onSession(classId,date); }
+  try{ if(!window.mkWS) await js('wrong-sheet.js?v=4'); if(!window.mkWeekly) await js('weekly-sheet.js?v=1'); await mkWeekly.onSession(classId,date); }
   catch(e){ alert('차시는 만들어졌어요. 주간지는 관리 → 주간지에서 만들어주세요.\n'+(e.message||e)); }
 }
 async function saveSession(){

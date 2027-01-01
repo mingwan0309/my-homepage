@@ -15,7 +15,7 @@ function doPost(e) {
     if (data.action === 'aiHwVideo') return json(aiHwVideo(data));
     if (data.action === 'aiReadAnswerKey') return json(aiReadAnswerKey(data));
     if (data.action === 'aiClassifyExam') return json(aiClassifyExam(data));
-    if (data.action === 'aiConceptPoints') return json(aiConceptPoints(data));
+    if (data.action === 'aiKeyPoints') return json(aiKeyPoints(data));
     if (data.action === 'getFileBase64') {
       // 큰 파일(수 MB)을 한 번에 통째로 응답하면 Apps Script가 내부적으로
       // script.googleusercontent.com 으로 리다이렉트시키는데, 이 리다이렉트가
@@ -2696,21 +2696,36 @@ function aiReadAnswerKey(data) {
 // session.html 답안 등록 창의 "🏷 시험지 올려서 유형 붙이기"가 호출. 선생님이 관리 페이지에 등록한 유형 이름 목록(types)을
 // 그대로 넘겨주면 Gemini가 문항마다 그 목록 중 하나를 골라 [{q, category}]로 돌려줌. 목록에 없는 이름은 클라이언트가 버림.
 // 학생별 "자주 틀리는 유형" 집계용이라 정답을 만들거나 풀지 않음 — 유형만 붙임.
-// ── 유형별 개념 포인트 (2026-12-28) ── 학생 "틀린 문제 다시보기"에 붙는 짧은 개념 정리.
-// 글만 주고받고, 유형마다 한 번만 만들어 홈페이지가 problem_types.point에 저장하므로 비용이 거의 안 든다.
-var AI_CONCEPT_SYSTEM = [
-  '너는 한국 고등학교 수학 선생님이다. 문제 유형 이름을 보고, 그 유형을 틀린 학생이 다시 봐야 할 개념 포인트를 쓴다.',
-  '유형마다 2~3줄, 전체 130자 이내. 첫 줄은 꼭 알아야 할 정의나 공식, 다음 줄은 푸는 순서나 자주 하는 실수.',
-  '줄은 \\n으로 나눈다. 인사말·격려·번호·마크다운·LaTeX 금지. 수식은 x², √2, ≤, ∈, ⊂, a/b 같은 일반 글자로 쓴다.',
-  '공식은 반드시 정확해야 한다. 유형 이름만으로 무엇인지 확실하지 않으면 추측하지 말고 point를 빈 문자열로 둔다.',
-  '출력은 반드시 JSON 배열 하나만: [{"i":1,"point":"..."},{"i":2,"point":"..."}]. i는 주어진 번호 그대로.'
+// ── 틀린 문제 키 포인트 (2027-01-01) ── 학생 "틀린 문제 다시보기"에 붙는 🔑·⚠️ 글.
+// 유형 이름이 아니라 그 문제 그림과 해설 그림을 직접 보고 문제마다 씀. 누군가 틀린 문제만 한 번 만들어
+// 홈페이지가 exam_keys/{시험id}__O__0 에 저장하고 계속 씀(wrong-sheet.js fillKeyPoints). 한 번에 최대 3문제.
+var AI_KEYPOINT_SYSTEM = [
+  '너는 한국 고등학교 수학 선생님이다. 문제마다 [문제 그림], [해설 그림], 정답이 주어진다.',
+  '그 문제를 틀린 학생이 다시 풀 때 읽을 키 포인트를 쓴다. 유형에 대한 일반 설명이 아니라 바로 그 문제에만 맞는 말이어야 한다.',
+  'key: 이 문제를 푸는 열쇠. 무엇을 눈치채야 하고 어떤 식·값으로 이어지는지 1~2문장, 90자 이내. 문제에 나온 실제 식과 숫자를 쓴다.',
+  'warn: 이 문제에서 실제로 틀리기 쉬운 곳(경계값 포함·제외, 조건 놓침, 묻는 것 착각 등) 1~2문장, 80자 이내. 뚜렷한 함정이 없으면 빈 문자열.',
+  '해설에 나온 풀이와 숫자를 근거로만 쓴다. 해설을 통째로 옮기지 말고, 그림이 안 읽히거나 해설과 정답이 서로 안 맞으면 추측하지 말고 key를 빈 문자열로 둔다.',
+  '말투는 짧고 담백하게("~하면 된다", "~는 제외"). 인사말·격려·마크다운·LaTeX·이모지 금지. 수식은 √(1−x), x², a/b, ≤ 같은 일반 글자로 쓴다.',
+  '좋은 예: {"q":18,"key":"판별식 문제가 아니다. 제1사분면에 있는 그래프의 양 끝, (0, 4)와 (1, 7)만 보면 된다.","warn":"(0, 4)는 y축 위의 점이라 제1사분면이 아니다. k=4는 제외, k=8은 포함."}',
+  '출력은 반드시 JSON 배열 하나만: [{"q":번호,"key":"...","warn":"..."}]. q는 주어진 번호 그대로.'
 ].join('\n');
-function aiConceptPoints(data) {
+function aiKeyPoints(data) {
   var apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
   if (!apiKey) return { success: false, msg: 'GEMINI_API_KEY가 Apps Script 스크립트 속성에 없어요.' };
-  var types = (Array.isArray(data.types) ? data.types : []).slice(0, 15);
-  if (!types.length) return { success: false, msg: '유형이 비어 있어요.' };
-  var text = types.map(function(t, i){ return (i + 1) + '. ' + String(t.name || '').slice(0, 80) + (t.group ? ' (단원: ' + String(t.group).slice(0, 40) + ')' : ''); }).join('\n');
+  var items = (Array.isArray(data.items) ? data.items : []).slice(0, 3);
+  if (!items.length) return { success: false, msg: '문제가 비어 있어요.' };
+  var parts = [], asked = {};
+  function pic(url) {
+    var m = String(url || '').match(/^data:(image\/[a-z]+);base64,(.+)$/);
+    return m ? { inline_data: { mime_type: m[1], data: m[2] } } : null;
+  }
+  items.forEach(function(it) {
+    var q = parseInt(it && it.q, 10), p = pic(it && it.img), s = pic(it && it.sol);
+    if (!q || !p || !s) return;
+    asked[q] = 1;
+    parts.push({ text: '=== ' + q + '번 ===\n정답: ' + String(it.answer || '(해설 참고)').slice(0, 100) + '\n[문제 그림]' }, p, { text: '[' + q + '번 해설 그림]' }, s);
+  });
+  if (!parts.length) return { success: false, msg: '문제나 해설 그림이 없어요.' };
   var models = aiGeminiModelCandidates(apiKey), lastErr = '';
   for (var i = 0; i < models.length; i++) {
     try {
@@ -2718,8 +2733,8 @@ function aiConceptPoints(data) {
         method: 'POST',
         headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
         payload: JSON.stringify({
-          system_instruction: { parts: [{ text: AI_CONCEPT_SYSTEM }] },
-          contents: [{ role: 'user', parts: [{ text: text }] }],
+          system_instruction: { parts: [{ text: AI_KEYPOINT_SYSTEM }] },
+          contents: [{ role: 'user', parts: parts }],
           generationConfig: { maxOutputTokens: 12000, temperature: 0, responseMimeType: 'application/json' }
         }),
         muteHttpExceptions: true
@@ -2730,13 +2745,14 @@ function aiConceptPoints(data) {
       var out = ((((body.candidates || [])[0] || {}).content || {}).parts || []).filter(function(pt){ return pt.text && !pt.thought; }).map(function(pt){ return pt.text; }).join('');
       var m = out.match(/\[[\s\S]*\]/);
       if (!m) { lastErr = models[i] + ': JSON 배열을 못 찾음'; continue; }
-      var items = JSON.parse(m[0]).map(function(r){ return { i: parseInt(r && r.i, 10), point: String((r && r.point) || '').trim().slice(0, 400) }; })
-        .filter(function(r){ return r.i >= 1 && r.i <= types.length && r.point; });
-      if (!items.length) { lastErr = models[i] + ': 내용 없음'; continue; }
-      return { success: true, items: items, model: models[i] };
+      var made = JSON.parse(m[0]).map(function(r) {
+        var key = String((r && r.key) || '').trim().slice(0, 250), warn = String((r && r.warn) || '').trim().slice(0, 250);
+        return { q: parseInt(r && r.q, 10), text: key ? '🔑 ' + key + (warn ? '\n⚠️ ' + warn : '') : '' };
+      }).filter(function(r){ return asked[r.q] && r.text; });
+      return { success: true, items: made, model: models[i] }; // 못 읽은 문제는 빠져서 옴 — 다른 모델로 또 부르지 않음(요금)
     } catch (e) { lastErr = models[i] + ': ' + e; }
   }
-  return { success: false, msg: 'AI 개념 포인트 실패 — ' + lastErr };
+  return { success: false, msg: 'AI 키 포인트 실패 — ' + lastErr };
 }
 
 var AI_CLASSIFY_SYSTEM = [

@@ -7,8 +7,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>관리 페이지 | 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=83"></script>
-<script src="wrong-sheet.js?v=3"></script>
+<script src="firebase-api.js?v=84"></script>
+<script src="wrong-sheet.js?v=4"></script>
 <script src="weekly-sheet.js?v=1"></script>
 <script src="mathterm-game.js?v=2"></script>
 <style>
@@ -5705,9 +5705,7 @@ async function loadProblemTypes(){
   if(!ptList.length){ el.innerHTML='<div style="color:#94a3b8;font-size:13px;padding:20px 0;text-align:center;">아직 등록된 유형이 없어요. 위에서 추가해주세요.</div>'; return; }
   var groups={}, order=[];
   ptList.forEach(function(t){ var g=t.group||'(단원 없음)'; if(!groups[g]){groups[g]=[];order.push(g);} groups[g].push(t); });
-  var noPt=ptList.filter(function(t){return !t.point;}).length;
-  el.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;"><span style="font-size:12.5px;color:#64748b;">총 '+ptList.length+'개 · 개념 포인트 없음 '+noPt+'개</span>'
-    +(noPt?'<button type="button" id="pt-fill" onclick="ptFillPoints()" style="min-height:44px;padding:0 14px;border:none;border-radius:9px;background:#3b6cf7;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">💡 AI로 '+noPt+'개 채우기</button>':'')+'</div>'+order.map(function(g){
+  el.innerHTML='<div style="font-size:12.5px;color:#64748b;margin-bottom:8px;">총 '+ptList.length+'개</div>'+order.map(function(g){
     return '<div style="background:#fff;border-radius:12px;padding:12px 16px;box-shadow:0 1px 4px rgba(0,0,0,.05);margin-bottom:10px;">'
       +'<div style="font-size:13px;font-weight:800;color:#475569;margin-bottom:6px;">📚 '+escHtml(g)+' <span style="font-weight:600;color:#94a3b8;">'+groups[g].length+'</span></div>'
       +groups[g].map(function(t){
@@ -5718,37 +5716,12 @@ async function loadProblemTypes(){
         return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;flex-wrap:wrap;">'
           +'<span style="flex:1;min-width:160px;font-size:14px;font-weight:700;color:#1e293b;">'+escHtml(t.name)+' '+badge+'</span>'
           +(t.source==='ai'?'<button type="button" onclick="ptMergeAsk(\''+t.id+'\')" style="background:#fff;border:1.5px solid #93c5fd;color:#1d4ed8;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px;">🔀 다른 유형에 합치기</button>':'')
-          +'<button type="button" onclick="ptPointEdit(\''+t.id+'\')" style="background:#fff;border:1.5px solid #fde68a;color:#92400e;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px;">💡 '+(t.point?'개념 고치기':'개념 쓰기')+'</button>'
           +'<button type="button" onclick="editProblemType(\''+t.id+'\')" style="background:#fff;border:1.5px solid #cbd5e1;color:#475569;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px;">✏️ 수정</button>'
           +'<button type="button" onclick="deleteProblemType(\''+t.id+'\')" style="background:#fff;border:1.5px solid #fecaca;color:#dc2626;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px;">삭제</button>'
-          +'<div id="ptp-'+t.id+'" style="flex-basis:100%;font-size:13px;line-height:1.6;color:#475569;white-space:pre-wrap;">'+escHtml(t.point)+'</div>'
           +'</div>';
       }).join('')
       +'</div>';
   }).join('');
-}
-// ── 유형별 개념 포인트 (2026-12-28) — 학생 "틀린 문제 다시보기"에 보임. AI는 비어 있는 것만 채우고, 고친 글은 안 덮음
-function ptPointEdit(id){
-  var t=ptList.find(function(x){return x.id===id;}), box=document.getElementById('ptp-'+id); if(!t||!box) return;
-  box.textContent='';
-  var ta=document.createElement('textarea'), b=document.createElement('button');
-  ta.value=t.point; ta.rows=5; ta.maxLength=600; ta.style.cssText='width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:9px;font-size:16px;font-family:inherit;line-height:1.5;';
-  b.textContent='저장'; b.style.cssText='min-height:44px;padding:0 20px;margin-top:6px;border:none;border-radius:9px;background:#1e293b;color:#fff;font-size:13.5px;font-weight:800;cursor:pointer;';
-  b.onclick=async function(){
-    b.disabled=true;
-    var r=await fetch(SU+'?action=setProblemTypePoint&id='+encodeURIComponent(id)+'&point='+encodeURIComponent(ta.value)).then(function(x){return x.json();});
-    if(!r.success){ b.disabled=false; alert('저장되지 않았어요. '+(r.msg||'')); return; }
-    t.point=ta.value.trim(); box.textContent=t.point;
-  };
-  box.appendChild(ta); box.appendChild(b); ta.focus();
-}
-async function ptFillPoints(){
-  var n=ptList.filter(function(t){return !t.point;}).length, b=document.getElementById('pt-fill');
-  if(!confirm('개념 포인트가 없는 유형 '+n+'개를 AI로 채울까요?\n\nAI 사용료가 들어요(유형 15개마다 1번 요청). 한 번 만들면 계속 쓰고, 이미 있는 글은 안 바꿔요.')) return;
-  b.disabled=true;
-  try{ var r=await mkWS.fillConcepts(null,function(s){ b.textContent=s; }); ptMsg('✅ '+r.made+'개를 채웠어요. 학생에게 보이는 글이니 한 번 훑어봐 주세요.'); }
-  catch(e){ ptMsg('❌ 개념 포인트를 못 만들었어요: '+(e.message||e)+' — Apps Script에 새 Code.gs를 올렸는지 확인해주세요.',true); }
-  loadProblemTypes();
 }
 function ptMsg(text,isErr){ var m=document.getElementById('pt-msg'); m.style.color=isErr?'#dc2626':'#16a34a'; m.textContent=text; }
 // AI가 지어둔 유형을 매쓰플랫(또는 선생님이 만든) 정식 유형으로 합치기 (2026-11-28)

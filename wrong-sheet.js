@@ -4,6 +4,7 @@
    - 저장: exam_keys/{시험id}__{세트}__{번호} — 정답과 같은 교사/조교 전용 컬렉션이라 학생은 못 읽음(규칙 추가 불필요).
      문서 하나에 그림이 들어 있어 크므로 exam_keys를 통째로 읽는 코드(Code.gs firestoreListAll 등)를 절대 만들지 말 것.
    - 주간지 킬러문제도 같은 곳에 K 세트로 저장(시험id 자리에 wk_{반}_{날짜}, weekly-sheet.js).
+   - 틀린 문제 키 포인트는 {시험id}__O__0 문서 하나(그림 아님, firebase-api.js keyPointRef).
    - 세트별 문항 수는 exams.setO/setA/setB(숫자)에만 남김.
    session.html, admin.html, class.html(차시 만들 때만 받음)에서 씀. 고치면 세 파일의 wrong-sheet.js?v=N 을 올릴 것. */
 (function(){
@@ -174,7 +175,15 @@ async function saveSet(examId, set, file, onStep){
   if (onStep) onStep('💾 저장하는 중…');
   var db = await window.mkdbReady, ref = db.collection('exams').doc(String(examId));
   var ex = await ref.get(); if (!ex.exists) throw new Error('시험을 찾지 못했어요.');
-  var old = Number(ex.data()['set'+set]||0), have = {};
+  var old = Number(ex.data()['set'+set]||0), have = {}, kpGone = [];
+  if (set==='O') { // 문제가 바뀐 번호의 키 포인트는 지움 — 남겨두면 다른 문제의 설명이 학생에게 보임
+    var kpRef = db.collection('exam_keys').doc(itemId(examId,'O',0)), kp = await kpRef.get(), pts = kp.exists ? Object.assign({}, kp.data().points) : {};
+    for (var kq in pts) {
+      var was = await db.collection('exam_keys').doc(itemId(examId,'O',kq)).get(), now = items.filter(function(it){ return it.q===Number(kq); })[0];
+      if (!now || !was.exists || was.data().img!==now.img) { kpGone.push(Number(kq)); delete pts[kq]; }
+    }
+    if (kpGone.length) await kpRef.set({ set:'P', points:pts });
+  }
   for (var i=0; i<items.length; i+=8) {
     var b = db.batch();
     items.slice(i,i+8).forEach(function(it){
@@ -202,7 +211,7 @@ async function saveSet(examId, set, file, onStep){
   var upd = {}; if (set==='O') upd.setS = solMax;
   upd['set'+set] = max; upd['set'+set+'Types'] = Array.from({ length:max }, function(_,n){ var f = items.filter(function(it){ return it.q===n+1; })[0]; return f ? (f.type||'?') : ''; });
   await ref.update(upd);
-  return { count:items.length, solutions:solN, max:max, types:upd['set'+set+'Types'], missing:upd['set'+set+'Types'].map(function(t,n){ return t?0:n+1; }).filter(Boolean) };
+  return { count:items.length, kpGone:kpGone, solutions:solN, max:max, types:upd['set'+set+'Types'], missing:upd['set'+set+'Types'].map(function(t,n){ return t?0:n+1; }).filter(Boolean) };
 }
 // 변형 문항의 유형이 원본(없으면 답안 등록 때 붙인 유형)과 다른 번호 — 순서가 섞인 시험지를 잡아냄
 function mismatches(base, types){
@@ -210,27 +219,49 @@ function mismatches(base, types){
   (types||[]).forEach(function(t,i){ if (t && t!=='?' && base && base[i] && base[i]!=='?' && normType(t)!==normType(base[i])) out.push(i+1); });
   return out;
 }
-/* ---------- 개념 포인트 ----------
-   유형마다 딱 한 번만 AI(Gemini, 유료)로 만들어 problem_types.point에 저장하고 계속 씀 — 문제마다·학생마다 만들지 말 것.
-   names를 주면 그 유형만, 안 주면 등록된 유형 전부 중 비어 있는 것만 채움. problem_types는 선생님만 쓸 수 있어 조교면 건너뜀. */
-async function fillConcepts(names, onStep){
-  var me = JSON.parse(localStorage.getItem('mkmath_session')||'null');
-  if (!me || me.role!=='teacher') return { made:0 };
-  var want = names && names.reduce(function(o,n){ if (n) o[normType(n)] = 1; return o; }, {});
-  var all = (await fetch(SU+'?action=getProblemTypes').then(function(r){ return r.json(); })).types||[];
-  var todo = all.filter(function(t){ return !t.point && (!want || want[normType(t.name)]); }), made = 0;
-  for (var i=0; i<todo.length; i+=15) {
-    if (onStep) onStep('💡 개념 포인트 만드는 중… ('+i+'/'+todo.length+')');
-    var part = todo.slice(i,i+15);
-    var r = await fetch(SU, { method:'POST', headers:{ 'Content-Type':'text/plain' }, body:JSON.stringify({ action:'aiConceptPoints', types:part.map(function(t){ return { name:t.name, group:t.group }; }) }) }).then(function(x){ return x.json(); });
-    if (!r || !r.success) throw new Error((r&&(r.msg||r.error))||'응답 없음');
-    var got = await Promise.all((r.items||[]).map(function(it){
-      var t = part[Number(it.i)-1]; if (!t || !it.point) return 0;
-      return fetch(SU+'?action=setProblemTypePoint&id='+encodeURIComponent(t.id)+'&point='+encodeURIComponent(it.point)+'&by=ai').then(function(x){ return x.json(); }).then(function(x){ return x.success?1:0; });
-    }));
-    got = got.reduce(function(a,b){ return a+b; }, 0); made += got;
-    if (!got) throw new Error('저장된 것이 없어요');
+/* ---------- 틀린 문제 키 포인트 (2027-01-01) ----------
+   문제 그림 + 해설 그림을 AI(Gemini, 유료)에 보여주고 그 문제만의 🔑·⚠️ 글을 씀.
+   폰으로 낸 학생이 틀린 번호 중 해설이 있고 아직 글이 없는 것만, 문제마다 딱 한 번 만들어 계속 씀 — 학생마다 만들지 말 것.
+   only를 주면 그 번호 하나만 다시 만듦(기존 글을 덮음). */
+var kpRunning = {};
+function fillKeyPoints(examId, onStep, only){
+  var k = examId+'|'+(only||'');
+  if (kpRunning[k]) return kpRunning[k]; // 같은 시험을 동시에 두 번 만들지 않음(이중 요금 방지)
+  var end = function(){ delete kpRunning[k]; }, p = kpRunning[k] = makeKeyPoints(String(examId), onStep, only);
+  p.then(end, end);
+  return p;
+}
+function post(body){ return fetch(SU, { method:'POST', headers:{ 'Content-Type':'text/plain' }, body:JSON.stringify(body) }).then(function(x){ return x.json(); }); }
+async function makeKeyPoints(examId, onStep, only){
+  var r = await fetch(SU+'?action=getKeyPoints&examId='+encodeURIComponent(examId)).then(function(x){ return x.json(); });
+  if (!r || !r.success) throw new Error((r&&(r.msg||r.error))||'틀린 문제를 불러오지 못했어요');
+  var todo = r.items.filter(function(it){ return it.img && it.sol && (only ? it.q===only : !it.text); }), groups = [], made = 0, done = 0, err = null;
+  for (var i=0; i<todo.length; i+=3) groups.push(todo.slice(i,i+3));
+  function step(){ if (onStep && todo.length) onStep('🔑 키 포인트 쓰는 중… ('+done+'/'+todo.length+')'); }
+  async function work(){
+    while (groups.length && !err) {
+      var g = groups.shift();
+      try {
+        var items = (await Promise.all(g.map(async function(it){
+          var d = await Promise.all([loadItem(examId,'O',it.q), loadItem(examId,'S',it.q)]);
+          return d[0] && d[1] ? { q:it.q, answer:it.answer, img:d[0].img, sol:d[1].img } : null;
+        }))).filter(Boolean);
+        if (items.length) {
+          var a = await post({ action:'aiKeyPoints', items:items });
+          if (!a || !a.success) throw new Error((a&&(a.msg||a.error))||'응답 없음');
+          if (a.items.length) {
+            var s = await post({ action:'saveKeyPoints', examId:examId, items:a.items, by:only?'redo':'ai' });
+            if (!s.success) throw new Error(s.msg||'저장되지 않았어요');
+            made += s.saved;
+          }
+        }
+      } catch(e) { err = err || e; }
+      done += g.length; step();
+    }
   }
+  step();
+  await Promise.all([work(), work(), work()]);
+  if (err) { err.made = made; throw err; }
   return { made:made, left:todo.length-made };
 }
 var cache = {};
@@ -393,5 +424,5 @@ function showResult(r, fileName){
   el('button','닫기', btn+'background:#f1f5f9;color:#475569;').onclick = function(){ bg.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 60000); };
   bg.appendChild(box); document.body.appendChild(bg);
 }
-window.mkWS = { SET_NAME:SET_NAME, parsePdf:parsePdf, saveSet:saveSet, fillConcepts:fillConcepts, listItems:listItems, addItems:addItems, removeItem:removeItem, setAnswer:setAnswer, mismatches:mismatches, buildPdf:buildPdf, showResult:showResult, clearCache:function(){ cache = {}; }, _cache:function(id,v){ cache[id]=Promise.resolve(v); } };
+window.mkWS = { SET_NAME:SET_NAME, parsePdf:parsePdf, saveSet:saveSet, fillKeyPoints:fillKeyPoints, loadItem:loadItem, listItems:listItems, addItems:addItems, removeItem:removeItem, setAnswer:setAnswer, mismatches:mismatches, buildPdf:buildPdf, showResult:showResult, clearCache:function(){ cache = {}; }, _cache:function(id,v){ cache[id]=Promise.resolve(v); } };
 })();

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>차시 — 김민관 수학</title>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"><link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
-<script src="firebase-api.js?v=83"></script>
-<script src="wrong-sheet.js?v=3"></script>
+<script src="firebase-api.js?v=84"></script>
+<script src="wrong-sheet.js?v=4"></script>
 <style>
 :root{--primary:#3b6cf7;--bg:#f1f5f9;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -537,6 +537,12 @@ tr:hover td{background:#fafbff;}
           <input type="file" id="ws-file" accept=".pdf,application/pdf" style="display:none;" onchange="wsUpload(this)">
           <button onclick="wsOpenPrint(currentExamId)" style="width:100%;margin-top:8px;min-height:44px;background:#1d4ed8;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer;">🖨 틀린 문제 뽑기</button>
         </div>
+        <div style="border:1.5px solid #fde68a;border-radius:12px;padding:14px;background:#fffdf5;">
+          <div style="font-size:14px;font-weight:800;color:#1e293b;">🔑 틀린 문제 키 포인트</div>
+          <div style="font-size:12px;color:#64748b;margin:4px 0 10px;line-height:1.5;">응시를 마감하면 학생이 틀린 문제만 AI가 문제와 해설을 보고 써요. 학생의 "틀린 문제 다시보기"에 바로 보여요.</div>
+          <div id="kp-msg" style="font-size:12.5px;font-weight:700;color:#92400e;margin-bottom:8px;line-height:1.5;word-break:keep-all;"></div>
+          <button onclick="kpOpen()" style="width:100%;min-height:44px;background:#fff;color:#92400e;border:1.5px solid #fcd34d;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer;">보기 · 고치기</button>
+        </div>
         <button onclick="openOmrUploadModal()" style="padding:12px;background:#eff6ff;color:#1d4ed8;border:1.5px solid #93c5fd;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">📷 OMR 업로드 · 자동채점 — 실전모의고사 전용</button>
         <button onclick="saveExamDetail()" style="padding:12px;background:#3b6cf7;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">저장</button>
       </div>
@@ -1054,6 +1060,7 @@ async function autoGradeSubmission(docId, s){
     await fetch(SU+'?action=markSubmissionGraded&id='+encodeURIComponent(docId));
     await loadScores();
     renderScores();
+    if(!ex.submitOpen) kpAuto(s.examId); // 마감 뒤 혼자 본 학생이 새로 틀린 문제
   }catch(e){ console.warn('[실시간 채점] 실패:', e); }
   finally{ delete autoGradingInFlight[docId]; }
 }
@@ -2859,7 +2866,7 @@ function openExamDetail(examId){
   document.getElementById('exam-detail-timelimit').value=ex.timeLimitMin||'';
   toggleExamTimelimitField('exam-detail-type','exam-detail-timelimit-wrap');
   renderExamOpenState(ex);
-  wsMsg(''); wsRenderSlots();
+  wsMsg(''); wsRenderSlots(); kpMsg('');
   gradeSubmissions(false); // 학생이 폰으로 제출해둔 답안이 있으면 조용히 채점해서 성적에 넣어줌
   setScoreType(ex.scoreType||'score');
   document.getElementById('exam-list-view').style.display='none';
@@ -2965,6 +2972,7 @@ async function toggleExamOpenFromList(examId){
     await gradeSubmissions(true);
     currentExamId=prev;
     await markAbsenteesForExam(examId);
+    kpAuto(examId);
   }
 }
 // 마감 시점까지 아예 응시하지 않은(제출 기록도 점수도 없는) 학생은 자동으로 "미응시" 처리
@@ -3000,7 +3008,7 @@ async function toggleExamOpen(){
   if(r.success){
     ex.submitOpen=next;
     renderExamOpenState(ex);
-    if(!next){ await gradeSubmissions(true); await markAbsenteesForExam(currentExamId); } // 마감할 때 남은 제출분 채점 + 미응시 처리(상세 화면에서 마감해도 목록에서 마감한 것과 동일하게 처리)
+    if(!next){ var closedId=currentExamId; await gradeSubmissions(true); await markAbsenteesForExam(closedId); kpAuto(closedId); } // 마감할 때 남은 제출분 채점 + 미응시 처리(상세 화면에서 마감해도 목록에서 마감한 것과 동일하게 처리)
   } else { alert((r&&r.msg)||'처리 실패했어요.'); }
 }
 // 학생이 제출한 답안을 정답과 대조해 채점하고 성적에 저장 (정답은 교사 화면에서만 다뤄짐)
@@ -3054,6 +3062,7 @@ async function wsStore(examId,set,f,step){
   if(ex&&set==='O') ex.setS=r.solutions;
   mkWS.clearCache();
   if(examId===currentExamId) wsRenderSlots();
+  if(set==='O'&&ex&&!ex.submitOpen) kpAuto(examId); // 시험을 본 뒤에 원본(해설)을 올린 경우
   return r;
 }
 async function wsUpload(input){
@@ -3061,9 +3070,73 @@ async function wsUpload(input){
   wsBusy=true;
   try{
     var r=await wsStore(id,set,f,function(t){ wsMsg(t); });
-    wsMsg('✅ '+mkWS.SET_NAME[set]+' '+r.count+'문제를 저장했어요.'+(set==='O'?(r.solutions?' 해설 '+r.solutions+'개도 저장했어요.':'\n⚠️ 해설은 이 PDF에 없어요. 해설까지 넣어서 받은 PDF를 올리면 학생이 해설도 볼 수 있어요.'):'')+(r.missing.length?'\n⚠️ '+r.missing.join(', ')+'번은 PDF에서 못 찾았어요.':''), r.missing.length>0);
+    wsMsg('✅ '+mkWS.SET_NAME[set]+' '+r.count+'문제를 저장했어요.'+(set==='O'?(r.solutions?' 해설 '+r.solutions+'개도 저장했어요.':'\n⚠️ 해설은 이 PDF에 없어요. 해설까지 넣어서 받은 PDF를 올리면 학생이 해설도 볼 수 있어요.'):'')+(r.kpGone.length?'\n문제가 바뀐 '+r.kpGone.join(', ')+'번 키 포인트는 지우고 다시 써요.':'')+(r.missing.length?'\n⚠️ '+r.missing.join(', ')+'번은 PDF에서 못 찾았어요.':''), r.missing.length>0);
   }catch(e){ wsMsg('❌ '+(e.message||e), true); }
   wsBusy=false;
+}
+// ── 틀린 문제 키 포인트 (2027-01-01) — 만들기는 wrong-sheet.js fillKeyPoints, 학생 화면은 mypage.html wr* ──
+var kpItems=[], kpId='';
+function kpMsg(t,bad){ var el=document.getElementById('kp-msg'); el.textContent=t||''; el.style.display=t?'':'none'; el.style.color=bad?'#dc2626':'#92400e'; }
+function kpErr(e){ return '❌ 키 포인트를 다 못 썼어요: '+(e.message||e)+(/unknown action/.test(e.message||'')?' — Apps Script에 새 Code.gs를 배포해야 돼요.':''); }
+// 마감·원본 올리기 뒤에 조용히 만듦 — 실패해도 채점·저장에는 영향 없음
+function kpAuto(id){
+  var say=function(t,bad){ if(id===currentExamId) kpMsg(t,bad); };
+  return mkWS.fillKeyPoints(id,say).then(function(r){ say(r.made?'✅ 키 포인트 '+r.made+'개를 썼어요. 한 번 훑어봐 주세요.':''); })
+    .catch(function(e){ console.warn('[키 포인트] 실패:',e); say(kpErr(e),true); });
+}
+async function kpOpen(){
+  kpId=currentExamId; var ex=wsExam(kpId), id=kpId; if(!ex) return;
+  wsShow('🔑 틀린 문제 키 포인트','<div style="padding:30px;text-align:center;color:#94a3b8;">불러오는 중...</div>');
+  var r; try{ r=await fetch(SU+'?action=getKeyPoints&examId='+encodeURIComponent(id)).then(function(x){return x.json();}); }catch(e){ r={}; }
+  if(id!==kpId) return;
+  if(!r.success){ wsShow('🔑 틀린 문제 키 포인트','<div style="padding:24px;color:#dc2626;">불러오지 못했어요. 잠시 후 다시 눌러주세요.</div>'); return; }
+  kpItems=r.items;
+  if(!kpItems.length){ wsShow('🔑 틀린 문제 키 포인트','<div style="padding:24px 4px;color:#64748b;font-size:14px;line-height:1.6;">폰으로 시험을 본 학생 중에 틀린 문제가 아직 없어요.</div>'); return; }
+  var can=kpItems.filter(function(i){return !i.text&&i.img&&i.sol;}).length, noSol=kpItems.filter(function(i){return !i.text&&!(i.img&&i.sol);});
+  var b='min-height:44px;padding:0 14px;border-radius:9px;font-size:13px;font-weight:800;cursor:pointer;background:#fff;';
+  wsShow('🔑 틀린 문제 키 포인트','<div style="font-size:13px;color:#64748b;margin-bottom:10px;line-height:1.5;">'+escHtml(ex.name)+' · 고친 글은 AI가 덮어쓰지 않아요.</div>'
+    +(noSol.length?'<div style="font-size:13px;color:#92400e;background:#fffbeb;border-radius:9px;padding:10px;margin-bottom:10px;line-height:1.5;">⚠️ '+noSol.map(function(i){return i.q;}).join(', ')+'번은 문제나 해설 그림이 없어서 AI가 못 써요. 해설이 들어 있는 원본 PDF를 올리거나 직접 써주세요.</div>':'')
+    +(can&&!ex.submitOpen?'<button id="kp-fill" onclick="kpFill()" style="width:100%;min-height:46px;border:none;border-radius:10px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:800;cursor:pointer;margin-bottom:10px;">🔑 아직 없는 '+can+'문제 AI로 쓰기 (요금 조금)</button>':'')
+    +'<div id="kp-state" style="font-size:13px;font-weight:700;line-height:1.5;"></div>'
+    +kpItems.map(function(i){
+      return '<div style="border-top:1px solid #e2e8f0;padding:12px 0;"><div style="font-size:15px;font-weight:800;color:#1e293b;margin-bottom:6px;">'+i.q+'번 <span style="font-size:12.5px;font-weight:600;color:#64748b;">'+i.count+'명 틀림'+(i.answer?' · 정답 '+escHtml(i.answer):'')+(i.text?(i.by==='teacher'?' · ✏️ 선생님이 고침':' · 🤖 AI가 씀'):'')+'</span></div>'
+        +(i.img?'<div id="kp-img-'+i.q+'" style="border:1px solid #e2e8f0;border-radius:9px;padding:8px;margin-bottom:8px;min-height:40px;"></div>':'')
+        +'<div id="kp-t-'+i.q+'" style="background:#fffbeb;border-radius:9px;padding:10px 12px;font-size:14px;line-height:1.6;color:#451a03;white-space:pre-wrap;overflow-wrap:anywhere;">'+(i.text?escHtml(i.text):'<span style="color:#94a3b8;">아직 없어요</span>')+'</div>'
+        +'<div id="kp-b-'+i.q+'" style="display:flex;gap:8px;margin-top:8px;"><button onclick="kpEdit('+i.q+')" style="'+b+'border:1.5px solid #cbd5e1;color:#334155;">✏️ '+(i.text?'고치기':'직접 쓰기')+'</button>'
+        +(i.text&&i.img&&i.sol?'<button onclick="kpRedo('+i.q+')" style="'+b+'border:1.5px solid #fcd34d;color:#92400e;">🔄 AI로 다시 쓰기</button>':'')+'</div></div>';
+    }).join(''));
+  kpItems.forEach(function(i){
+    if(i.img) mkWS.loadItem(id,'O',i.q).then(function(d){
+      var box=document.getElementById('kp-img-'+i.q); if(!box||!d||id!==kpId) return;
+      var im=new Image(); im.src=d.img; im.alt=i.q+'번 문제'; im.style.cssText='display:block;max-width:100%;height:auto;'; box.appendChild(im);
+    }).catch(function(){});
+  });
+}
+function kpState(t,bad){ var el=document.getElementById('kp-state'); if(el){ el.textContent=t; el.style.color=bad?'#dc2626':'#1d4ed8'; el.style.marginBottom='10px'; } }
+async function kpFill(){
+  var b=document.getElementById('kp-fill'), id=kpId; b.disabled=true;
+  try{ var r=await mkWS.fillKeyPoints(id,function(t){ b.textContent=t; }); if(id!==kpId) return; await kpOpen(); kpState('✅ '+r.made+'개를 썼어요.'+(r.left?' '+r.left+'개는 AI가 확실하지 않아서 비워뒀어요. 직접 써주세요.':'')); }
+  catch(e){ if(id!==kpId) return; await kpOpen(); kpState(kpErr(e),true); }
+}
+async function kpRedo(q){
+  if(!confirm(q+'번 키 포인트를 AI로 다시 쓸까요?\n지금 글은 새 글로 바뀌고, AI 요금이 조금 들어요.')) return;
+  var box=document.getElementById('kp-b-'+q), id=kpId; box.textContent='🔑 다시 쓰는 중…';
+  try{ var r=await mkWS.fillKeyPoints(id,null,q); if(id!==kpId) return; await kpOpen(); if(!r.made) kpState('AI가 '+q+'번을 확실히 읽지 못해서 그대로 뒀어요.',true); }
+  catch(e){ if(id!==kpId) return; await kpOpen(); kpState(kpErr(e),true); }
+}
+function kpEdit(q){
+  var it=kpItems.find(function(i){return i.q===q;}), t=document.getElementById('kp-t-'+q), box=document.getElementById('kp-b-'+q), id=kpId;
+  var ta=document.createElement('textarea'), ok=document.createElement('button');
+  ta.value=it.text||'🔑 '; ta.rows=5; ta.maxLength=600; ta.style.cssText='width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:9px;font-size:16px;font-family:inherit;line-height:1.5;';
+  ok.textContent='저장'; ok.style.cssText='min-height:44px;padding:0 24px;border:none;border-radius:9px;background:#1e293b;color:#fff;font-size:14px;font-weight:800;cursor:pointer;';
+  ok.onclick=async function(){
+    var v=ta.value.trim(); if(v==='🔑') v='';
+    ok.disabled=true;
+    var r; try{ r=await fetch(SU,{method:'POST',body:JSON.stringify({action:'saveKeyPoints',examId:id,by:'teacher',items:[{q:q,text:v}]})}).then(function(x){return x.json();}); }catch(e){ r={msg:e.message}; }
+    if(!r.success){ ok.disabled=false; alert('저장되지 않았어요. '+(r.msg||r.error||'')); return; }
+    it.text=v; t.textContent=v||'아직 없어요'; box.textContent='✅ 저장했어요';
+  };
+  t.textContent=''; t.appendChild(ta); box.textContent=''; box.appendChild(ok); ta.focus();
 }
 // 답안 등록에서 올린 매쓰플랫 문제지를 원본으로 조용히 보관 — 실패해도 답안 등록에는 영향 없음
 function wsSaveOriginal(id,f){ wsStore(id,'O',f).catch(function(e){ console.warn('[원본 문제 보관] 실패:', e); if(window.mkToast) mkToast('⚠️ 원본 문제 보관은 실패했어요. 시험 화면의 "원본 시험지"에서 다시 올려주세요.',5000); }); }
@@ -3767,8 +3840,6 @@ async function saveAnswerKey(){
     // 방금 저장한 코드의 답안을 메모리에도 반영(탭 ✓ 표시·다른 코드로 갔다 와도 유지)
     if(akCurCode==='') akKeyFull.answerKey=akRows.slice();
     else { akKeyFull.codeKeys=akKeyFull.codeKeys||{}; akKeyFull.codeKeys[akCurCode]=akRows.slice(); }
-    // 처음 나온 유형만 개념 포인트를 만들어 둠(유형마다 한 번) — 실패해도 답안 저장에는 영향 없음
-    mkWS.fillConcepts(akRows.map(function(x){return x.category;})).catch(function(e){ console.warn('[개념 포인트] 실패:', e); });
     var ex=exams.find(function(e){return e.id===currentExamId;});
     if(ex){ ex.hasAnswerKey=true; ex.questionCount=akRows.length; }
     // 개수형 시험은 "총 문항 수"가 곧 문항 수 — 답안 등록에서 바꾼 문항 수를 위쪽 칸과 저장값에도 반영
