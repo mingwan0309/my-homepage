@@ -406,9 +406,15 @@ tr:hover td{background:#fafbff;}
           </div>
           <button class="btn-add-mat" id="btn-add-post" onclick="openPostModal()" style="display:none;">+ 글 작성</button>
         </div>
+        <!-- 선택 삭제 바 (2027-01-02) — 글을 체크하면 나타남, 교사·조교만 -->
+        <div id="board-sel-bar" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;margin-bottom:10px;background:#fef2f2;border:1.5px solid #fecaca;border-radius:10px;">
+          <span id="board-sel-count" style="font-size:13px;font-weight:800;color:#b91c1c;">0개 선택됨</span>
+          <button onclick="bselDelete()" id="board-sel-del" style="margin-left:auto;padding:9px 16px;min-height:40px;border:none;border-radius:8px;background:#dc2626;color:#fff;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;">🗑 선택한 글 삭제</button>
+          <button onclick="bselClear()" style="padding:9px 14px;min-height:40px;border:1.5px solid #e2e8f0;border-radius:8px;background:#fff;color:#475569;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;">선택 해제</button>
+        </div>
         <table>
-          <thead><tr><th>제목</th><th>작성자</th><th>작성일</th></tr></thead>
-          <tbody id="board-tbody"><tr><td colspan="3" class="empty">불러오는 중...</td></tr></tbody>
+          <thead id="board-thead"><tr><th>제목</th><th>작성자</th><th>작성일</th></tr></thead>
+          <tbody id="board-tbody"><tr><td colspan="4" class="empty">불러오는 중...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -979,7 +985,7 @@ async function loadBoard(){
     boardPosts = boardCat==='typo' ? (tr.posts||[]) : (ar.posts||[]);
     renderBoardTable();
   }catch(e){
-    document.getElementById('board-tbody').innerHTML='<tr><td colspan="3" class="empty">불러오기 실패</td></tr>';
+    document.getElementById('board-tbody').innerHTML='<tr><td colspan="4" class="empty">불러오기 실패</td></tr>';
   }
 }
 function selectBoardCat(cat,el){
@@ -990,15 +996,54 @@ function selectBoardCat(cat,el){
   loadBoard();
 }
 function renderBoardTable(){
-  var tbody=document.getElementById('board-tbody');
-  if(!boardPosts.length){ tbody.innerHTML='<tr><td colspan="3" class="empty">등록된 글이 없습니다</td></tr>'; return; }
+  var tbody=document.getElementById('board-tbody'), thead=document.getElementById('board-thead');
+  // 체크박스 칸은 교사·조교에게만 (학생 화면은 예전 그대로 3칸)
+  if(thead) thead.innerHTML='<tr>'
+    +(isStaff?'<th style="width:42px;text-align:center;"><input type="checkbox" id="board-check-all" onclick="bselToggleAll(this.checked)" title="전체 선택" style="width:17px;height:17px;cursor:pointer;"></th>':'')
+    +'<th>제목</th><th>작성자</th><th>작성일</th></tr>';
+  var cols=isStaff?4:3;
+  if(!boardPosts.length){ tbody.innerHTML='<tr><td colspan="'+cols+'" class="empty">등록된 글이 없습니다</td></tr>'; bselSync(); return; }
   tbody.innerHTML=boardPosts.map(function(p){
+    var id=escHtmlCb(p.id);
     return '<tr style="cursor:pointer;" onclick="'+(isStaff?'openPostModal(\''+p.id+'\')':'viewPost(\''+p.id+'\')')+'">'
+      +(isStaff?'<td style="text-align:center;" onclick="event.stopPropagation();"><input type="checkbox" class="board-check" data-id="'+id+'" onclick="event.stopPropagation();bselSync();" style="width:17px;height:17px;cursor:pointer;"></td>':'')
       +'<td>'+escHtmlCb(p.title||'(제목 없음)')+'</td>'
       +'<td>'+escHtmlCb(p.createdBy||'')+'</td>'
       +'<td>'+(p.createdAt||'').slice(0,10)+'</td>'
       +'</tr>';
   }).join('');
+  bselSync();
+}
+// ── 게시판 글 선택 삭제 (2027-01-02, bsel* 접두사) ──
+function bselBoxes(){ return Array.prototype.slice.call(document.querySelectorAll('#board-tbody .board-check')); }
+function bselChecked(){ return bselBoxes().filter(function(b){ return b.checked; }); }
+function bselToggleAll(on){ bselBoxes().forEach(function(b){ b.checked=!!on; }); bselSync(); }
+function bselClear(){ bselToggleAll(false); }
+function bselSync(){
+  var bar=document.getElementById('board-sel-bar'); if(!bar) return;
+  var all=bselBoxes(), n=bselChecked().length;
+  bar.style.display = (isStaff && n) ? 'flex' : 'none';
+  var cEl=document.getElementById('board-sel-count'); if(cEl) cEl.textContent=n+'개 선택됨';
+  var head=document.getElementById('board-check-all');
+  if(head){ head.checked = all.length>0 && n===all.length; head.indeterminate = n>0 && n<all.length; }
+}
+async function bselDelete(){
+  var ids=bselChecked().map(function(b){ return b.getAttribute('data-id'); });
+  if(!ids.length) return;
+  if(!confirm('글 '+ids.length+'개를 삭제할까요?\n되돌릴 수 없어요.')) return;
+  var btn=document.getElementById('board-sel-del'); btn.disabled=true; btn.textContent='삭제하는 중…';
+  var fail=0;
+  try{
+    var rs=await Promise.all(ids.map(function(id){
+      return fetch(SU+'?action=deleteClassPost&id='+encodeURIComponent(id))
+        .then(function(r){ return r.json(); })
+        .then(function(j){ if(!j||j.success===false) fail++; })
+        .catch(function(){ fail++; });
+    }));
+  }catch(e){ fail=ids.length; }
+  btn.disabled=false; btn.textContent='🗑 선택한 글 삭제';
+  if(fail) alert((ids.length-fail)+'개 삭제 완료 / '+fail+'개는 삭제되지 않았어요.');
+  await loadBoard();
 }
 function escHtmlCb(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 var editingPostId=null;
